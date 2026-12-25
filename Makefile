@@ -1,13 +1,22 @@
-.PHONY: build test lint validate charts e2e isolation
+.PHONY: build ui test lint validate charts e2e isolation
 
-build:
+build: ui
 	CGO_ENABLED=0 go build -trimpath -o bin/k8s-essentials ./cmd/k8s-essentials
 
-test:
-	go test -race ./...
+ui: web/node_modules
+	npm --prefix web run build
 
-lint:
+web/node_modules: web/package-lock.json
+	npm --prefix web ci
+	touch $@
+
+test: web/node_modules
+	go test -race ./...
+	npm --prefix web test
+
+lint: web/node_modules
 	golangci-lint run ./...
+	npm --prefix web run lint
 
 validate:
 	go run ./cmd/k8s-essentials validate test/e2e/cluster test/e2e/isolation $(wildcard examples/*)

@@ -175,7 +175,7 @@ func (r reader) nodes(ctx context.Context) ([]Node, error) {
 }
 
 func (r reader) releases(ctx context.Context, target *cluster.Cluster) ([]Release, error) {
-	output, err := r.Runner.Read(ctx, run.Command{Name: "helm", Args: []string{
+	output, err := r.Read(ctx, run.Command{Name: "helm", Args: []string{
 		"list", "--all-namespaces", "--output", "json", "--max", "0", "--time-format", time.RFC3339, "--kube-context", r.context,
 	}})
 	if err != nil {
@@ -395,7 +395,7 @@ func (r reader) defaultStorageClasses(ctx context.Context) ([]string, error) {
 // optional lists objects of an operator that may not be installed.
 func (r reader) optional(ctx context.Context, into any, group, resource string) error {
 	name := resource + "." + group
-	found, err := r.Runner.Read(ctx, r.kubectl("get", "customresourcedefinition", name, "--ignore-not-found", "-o", "name"))
+	found, err := r.Read(ctx, r.kubectl("get", "customresourcedefinition", name, "--ignore-not-found", "-o", "name"))
 	if err != nil || len(found) == 0 {
 		return err
 	}
@@ -407,7 +407,7 @@ func (r reader) list(ctx context.Context, into any, args ...string) error {
 }
 
 func (r reader) json(ctx context.Context, into any, args ...string) error {
-	output, err := r.Runner.Read(ctx, r.kubectl(args...))
+	output, err := r.Read(ctx, r.kubectl(args...))
 	if err != nil {
 		return err
 	}

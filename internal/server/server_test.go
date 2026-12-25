@@ -293,3 +293,31 @@ func TestStoppingUndoesAnUnconfirmedChange(t *testing.T) {
 		t.Errorf("got %s", content)
 	}
 }
+
+func TestFormFieldsKeepTheirWrittenOrder(t *testing.T) {
+	c := start(t)
+	response, err := c.Get(c.base + "/api/setup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var setup struct {
+		Operators []struct {
+			Name   string          `json:"name"`
+			Schema json.RawMessage `json:"schema"`
+		} `json:"operators"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&setup); err != nil {
+		t.Fatal(err)
+	}
+	for _, operator := range setup.Operators {
+		if operator.Name == "traefik" {
+			schema := string(operator.Schema)
+			if strings.Index(schema, `"service"`) > strings.Index(schema, `"ingressClass"`) {
+				t.Errorf("got %s", schema)
+			}
+			return
+		}
+	}
+	t.Error("traefik is missing")
+}

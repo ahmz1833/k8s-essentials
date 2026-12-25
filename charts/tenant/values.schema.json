@@ -305,7 +305,6 @@
       "properties": {
         "podCIDRs": {
           "type": "array",
-          "title": "Pod CIDRs",
           "description": "Kept out of internet access. The tool fills them in from cluster.yaml.",
           "items": {
             "type": "string",

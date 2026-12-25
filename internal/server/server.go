@@ -154,21 +154,26 @@ func decode(request *http.Request, into any) error {
 }
 
 type chartInfo struct {
-	Schema   any            `json:"schema"`
-	Defaults map[string]any `json:"defaults"`
+	Schema   json.RawMessage `json:"schema"`
+	Defaults map[string]any  `json:"defaults"`
+}
+
+type operatorInfo struct {
+	catalog.Operator
+	Schema json.RawMessage `json:"schema"`
 }
 
 // setup returns everything the forms are built from.
 func (s *Server) setup(*http.Request) (any, error) {
-	operators, err := catalog.Load(s.Root, filepath.Join(s.Clusters, "catalog"))
+	operators, err := s.operators()
 	if err != nil {
 		return nil, err
 	}
-	settings, err := schema.ReadYAML(filepath.Join(s.Root, "schemas", "cluster.schema.json"))
+	settings, err := ordered(filepath.Join(s.Root, "schemas", "cluster.schema.json"), "")
 	if err != nil {
 		return nil, err
 	}
-	choices, err := schema.ReadYAML(filepath.Join(s.Root, "schemas", "operators.schema.json"))
+	choices, err := ordered(filepath.Join(s.Root, "schemas", "operators.schema.json"), "")
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +181,7 @@ func (s *Server) setup(*http.Request) (any, error) {
 	for _, name := range []string{"platform", "tenant"} {
 		var chart chartInfo
 		dir := filepath.Join(s.Root, "charts", name)
-		if chart.Schema, err = schema.ReadYAML(filepath.Join(dir, "values.schema.json")); err != nil {
+		if chart.Schema, err = ordered(filepath.Join(dir, "values.schema.json"), ""); err != nil {
 			return nil, err
 		}
 		if err := schema.Decode(filepath.Join(dir, "values.yaml"), &chart.Defaults); err != nil {
@@ -189,6 +194,27 @@ func (s *Server) setup(*http.Request) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"operators": operators, "clusterSchema": settings, "operatorsSchema": choices, "charts": charts, "examples": examples}, nil
+}
+
+func (s *Server) operators() ([]operatorInfo, error) {
+	own := filepath.Join(s.Clusters, "catalog")
+	operators, err := catalog.Load(s.Root, own)
+	if err != nil {
+		return nil, err
+	}
+	var infos []operatorInfo
+	for _, operator := range operators {
+		file := operator.Name + ".yaml"
+		fields, err := ordered(filepath.Join(own, file), "schema")
+		if errors.Is(err, fs.ErrNotExist) {
+			fields, err = ordered(filepath.Join(s.Root, "catalog", "operators", file), "schema")
+		}
+		if err != nil {
+			return nil, err
+		}
+		infos = append(infos, operatorInfo{Operator: operator, Schema: fields})
+	}
+	return infos, nil
 }
 
 type clusterInfo struct {
@@ -506,7 +532,7 @@ func (s *Server) downloadGrant(response http.ResponseWriter, request *http.Reque
 		respond(response, nil, httpError{status: http.StatusGone, message: "this kubeconfig was already downloaded; rotate it to get a new one"})
 		return
 	}
-	_, _ = response.Write(content)
+	sendFile(response, content)
 }
 
 func (s *Server) downloadPipeline(response http.ResponseWriter, request *http.Request) {
@@ -520,5 +546,10 @@ func (s *Server) downloadPipeline(response http.ResponseWriter, request *http.Re
 		respond(response, nil, err)
 		return
 	}
-	_, _ = response.Write(content)
+	sendFile(response, content)
+}
+
+func sendFile(response http.ResponseWriter, content []byte) {
+	response.Header().Set("Content-Type", "application/octet-stream")
+	_, _ = response.Write(content) //nolint:gosec // The type above keeps browsers from showing it as a page.
 }
