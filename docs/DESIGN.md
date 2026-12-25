@@ -14,7 +14,7 @@ This describes the design that v0.1.0 is being built to. The [roadmap](../README
 | Topic | Decision | Reason |
 |---|---|---|
 | Helm engine | `helm` with `helm-diff` | Commands stay easy to audit and repeat by hand |
-| Release records | One admin-only namespace | Helm stores values in Secrets, which tenants can read in their own namespaces |
+| Release records | Platform and tenant releases share one admin-only namespace; operators use their own | Helm stores values in Secrets, which tenants can read in their own namespaces |
 | Secrets | `sops` and age files holding Kubernetes Secrets | Charts refer to Secrets by name, so values stay out of release records and diffs |
 | Metrics storage | Always `VMCluster` | `VMSingle` has caused bugs in practice, and one storage model serves the platform and tenants |
 | Log aggregator | Fluentd | It works with the `Flow` and `Output` resources |
@@ -57,15 +57,29 @@ A cluster can combine several classes, so each workload gets the storage it need
 
 | Class | Survives node loss | Volume size enforced | For |
 |---|---|---|---|
-| `longhorn` | Yes | Yes | Databases and other StatefulSets |
+| `longhorn` | Yes | Yes | StatefulSets that keep a single copy of their data |
+| `longhorn-local` | No, one copy on the pod's node | Yes | Databases that replicate themselves, such as PostgreSQL |
 | `juicefs` | Yes | Yes | Large or shared volumes in S3 |
 | NFS | Depends on the server | No | Clusters with an existing NAS |
 | `local-path` | No | No | Workloads that replicate their data, or can lose it |
 
 - JuiceFS checks usage every few seconds, so a volume written from several nodes can briefly exceed its quota.
-- JuiceFS keeps its metadata in PostgreSQL on Longhorn, which makes it as available as Longhorn itself.
+- JuiceFS keeps its metadata in a PostgreSQL cluster built as described under [PostgreSQL](#postgresql).
+- Data is replicated once, by the application or by Longhorn, never by both. The platform chart creates `longhorn-local` for the first case.
 - `vmstorage` can use `local-path` when `replicationFactor` is 2 or more, because VictoriaMetrics keeps the copies.
 - The tool makes `defaultStorageClass` the only default. k3s may restore its own default when it restarts, so the overview warns when a cluster has two.
+
+### PostgreSQL
+
+Clusters run on CloudNativePG and recover from a lost node without manual steps:
+
+- Three instances run on different nodes, and each keeps one copy of the data on `longhorn-local`. Without Longhorn, `local-path` works the same way but doesn't enforce sizes.
+- A commit waits for one standby, so a failover doesn't lose committed data.
+- `nodeMaintenanceWindow` stays on with `reusePVC: false`. By default CloudNativePG waits for a lost volume forever; with this setting it clones a new copy on another node.
+- The copy is rebuilt once the failed node returns or is removed from the cluster. Until then the database runs on the remaining two.
+- Rebuilding needs a spare node, so three nodes keep the database available and four also restore the third copy while one is gone.
+
+Moving an instance copies the whole database again, so draining a node takes longer with a large one.
 
 ## Layer 2: platform
 
@@ -94,9 +108,15 @@ One chart, installed once per tenant, for one or more namespaces. Each service i
 
 Dedicated monitoring runs in `<tenant>-ops`, which exists only when needed. `Issuer`, `Flow` and `Output` work only in their own namespace, so they stay with the workloads. Tenants can therefore read the DNS token of a dedicated `Issuer`.
 
+### Tenant PostgreSQL
+
+A tenant can have one PostgreSQL cluster in its first namespace. The admin sets instances, disk and version in the tenant file. The tenant manages databases, users, poolers and backups through their own resources, and can't edit the cluster itself, so their changes never conflict with the next apply.
+
+No backup is configured by default, because replication and backup are separate choices. The UI warns about a cluster without one.
+
 ### Isolation
 
-- **Network:** namespaces of one tenant share the `k8s-essentials.io/tenant` label and can reach each other. Traffic from other namespaces is denied, apart from ingress and monitoring.
+- **Network:** namespaces of one tenant share the `k8s-essentials.io/tenant` label and can reach each other. Traffic from other namespaces is denied, apart from ingress, monitoring and the PostgreSQL operator.
 - **Egress:** any address outside the cluster is allowed. A `NetworkPolicy` can't tell the internet from other namespaces, so the cluster's pod CIDRs are excluded. More ranges, such as cloud metadata, can be blocked.
 - **Pods:** namespaces enforce the `baseline` Pod Security level and warn on `restricted`, so common charts still run.
 - **Quotas:** by default 4 CPU and 8 GiB requested, 8 CPU and 16 GiB limits, 50 pods and 50 GiB of storage. `NodePort` and `LoadBalancer` Services are blocked.
