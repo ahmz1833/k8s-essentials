@@ -11,6 +11,9 @@ updates:
     schedule: {interval: weekly, day: monday}
     groups:
       ui: {patterns: ["*"], update-types: [minor, patch]}
+    ignore:
+      # typescript-eslint doesn't support TypeScript 7 yet: https://github.com/typescript-eslint/typescript-eslint/issues/13457
+      - {dependency-name: typescript, update-types: ["version-update:semver-major"]}
     commit-message: {prefix: deps}
   - package-ecosystem: github-actions
     directories: [/, /.github/actions/setup-kind]
