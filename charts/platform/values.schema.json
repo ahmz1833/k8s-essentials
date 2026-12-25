@@ -183,7 +183,15 @@
         "logsPluginVersion": {
           "type": "string",
           "title": "Logs plugin version",
-          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+          "description": "Leave empty if the image already contains the plugin.",
+          "pattern": "^([0-9]+\\.[0-9]+\\.[0-9]+)?$"
+        },
+        "logsPluginUrl": {
+          "type": "string",
+          "title": "Logs plugin address",
+          "description": "Zip file of that version, for clusters that can't reach grafana.com. Grafana doesn't start without the plugin.",
+          "pattern": "^(https?://.+\\.zip)?$",
+          "examples": ["https://github.com/VictoriaMetrics/victorialogs-datasource/releases/download/v0.36.1/victoriametrics-logs-datasource-v0.36.1.zip"]
         },
         "host": {
           "type": "string",

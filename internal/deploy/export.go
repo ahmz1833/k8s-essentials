@@ -27,6 +27,9 @@ func (d Deployer) Export(ctx context.Context, dir string) error {
 	if err := d.fetchCharts(ctx, releases); err != nil {
 		return err
 	}
+	if err := d.useMirrors(ctx, releases, ""); err != nil {
+		return err
+	}
 	charts := filepath.Join(dir, "charts")
 	if err := os.MkdirAll(charts, 0o750); err != nil {
 		return err

@@ -1,4 +1,4 @@
-.PHONY: build ui dist test lint validate charts e2e isolation
+.PHONY: build ui dist test lint validate charts mirrors e2e isolation
 
 build: ui
 	CGO_ENABLED=0 go build -trimpath -o bin/k8s-essentials ./cmd/k8s-essentials
@@ -37,6 +37,9 @@ charts:
 	helm lint --strict charts/platform
 	helm lint --strict charts/tenant --values charts/tenant/tests/values.yaml
 	helm unittest charts/*
+
+mirrors:
+	test/mirrors.sh
 
 e2e: build
 	test/e2e/run.sh

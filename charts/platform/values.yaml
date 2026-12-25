@@ -30,6 +30,7 @@ grafana:
   enabled: true
   image: docker.io/grafana/grafana:13.4.1
   logsPluginVersion: 0.36.1
+  logsPluginUrl: ""
   host: ""
   ingressClassName: traefik
   adminSecret: ""

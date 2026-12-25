@@ -50,6 +50,31 @@
       "examples": [
         "https://k8s.example.com:6443"
       ]
+    },
+    "mirrors": {
+      "type": "array",
+      "title": "Image mirrors",
+      "description": "Where to pull images from instead of their source. The longest match wins.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from", "to"],
+        "properties": {
+          "from": {
+            "type": "string",
+            "title": "Source",
+            "description": "A registry, or a folder in it. Docker Hub is docker.io.",
+            "pattern": "^[a-z0-9.-]+\\.[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)*$",
+            "examples": ["registry.k8s.io/sig-storage"]
+          },
+          "to": {
+            "type": "string",
+            "title": "Mirror",
+            "pattern": "^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)*$",
+            "examples": ["mirror.example.com/k8s"]
+          }
+        }
+      }
     }
   }
 }

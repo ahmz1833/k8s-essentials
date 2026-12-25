@@ -15,6 +15,8 @@ preinstalled:
   namespace: kube-system
   name: traefik
 values:
+  # The chart's own defaults, which it only names in its templates.
+  image: {registry: docker.io, repository: traefik}
   deployment:
     replicas: 2
 schema:

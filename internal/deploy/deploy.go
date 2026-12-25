@@ -121,7 +121,10 @@ func (d Deployer) Plan(ctx context.Context, only []string) (*Plan, error) {
 	if err := errors.Join(problems...); err != nil {
 		return nil, err
 	}
-	return plan, d.fetchCharts(ctx, plan.Releases)
+	if err := d.fetchCharts(ctx, plan.Releases); err != nil {
+		return nil, err
+	}
+	return plan, d.useMirrors(ctx, plan.Releases, version)
 }
 
 // namespaceConflicts protects existing workloads: a tenant's people get access to everything in its namespaces.

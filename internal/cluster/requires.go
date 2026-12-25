@@ -75,7 +75,7 @@ func chartValues(release *Release) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return merge(defaults, release.Values), nil
+	return Merge(defaults, release.Values), nil
 }
 
 func matches(values, when map[string]any) bool {

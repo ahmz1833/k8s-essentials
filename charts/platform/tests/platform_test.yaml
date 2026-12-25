@@ -124,3 +124,22 @@ tests:
     asserts:
       - notMatchRegex: {path: "data['datasources.yaml']", pattern: victoriametrics-logs-datasource}
         documentIndex: 0
+
+  - it: can load the logs plugin from another address or from the image
+    template: templates/grafana.yaml
+    documentSelector: {path: kind, value: Deployment}
+    set: {grafana: {logsPluginUrl: "https://mirror.example.com/plugin.zip"}}
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: GF_PLUGINS_PREINSTALL_SYNC, value: "victoriametrics-logs-datasource@0.36.1@https://mirror.example.com/plugin.zip"}
+
+  - it: installs no logs plugin that the image already has
+    template: templates/grafana.yaml
+    documentSelector: {path: kind, value: Deployment}
+    set: {grafana: {logsPluginVersion: ""}}
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: GF_PLUGINS_PREINSTALL_SYNC}
+          any: true
