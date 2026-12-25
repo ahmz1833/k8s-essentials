@@ -1,0 +1,21 @@
+name: plugin-barman-cloud
+title: Barman Cloud for CloudNativePG
+description: Backs up PostgreSQL clusters to S3 and restores them to any point in time.
+category: databases
+homepage: https://cloudnative-pg.io/plugin-barman-cloud/
+requirements:
+  - An S3 bucket, and a Secret with its keys next to each database.
+chart:
+  repository: https://cloudnative-pg.github.io/charts
+  name: plugin-barman-cloud
+  version: 0.9.0
+# CloudNativePG only finds plugins in its own namespace.
+namespace: cnpg-system
+requires: [cert-manager, cloudnative-pg]
+schema:
+  type: object
+  properties:
+    logLevel:
+      type: string
+      title: Log level
+      enum: [error, warning, info, debug, trace]

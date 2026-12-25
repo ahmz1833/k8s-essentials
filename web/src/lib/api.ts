@@ -48,7 +48,7 @@ export type Status = {
   quotas: { namespace: string; hard: Record<string, string> | null; used: Record<string, string> | null }[]
   pods: { namespace: string; name: string; reason: string; restarts: number }[]
   certificates: { namespace: string; name: string; ready: boolean; expires?: string }[]
-  databases: { namespace: string; name: string; instances: number; ready: number; backup: boolean }[]
+  databases: { namespace: string; name: string; instances: number; ready: number; backup: boolean; backupFailed: boolean; replica: boolean }[]
   defaultStorageClasses: string[]
   problems: string[]
 }

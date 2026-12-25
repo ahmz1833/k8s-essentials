@@ -1,4 +1,9 @@
 {{- if .Values.juicefsDatabase.enabled }}
+{{- $backup := .Values.juicefsDatabase.backup }}
+{{- $folder := $backup.folder | default "juicefs" }}
+{{- if and $backup.enabled (eq $folder $backup.restore.folder) }}
+{{- fail "juicefsDatabase.backup: a restored database can't write to the folder it is restored from: choose a new folder" }}
+{{- end }}
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -39,10 +44,73 @@ spec:
       dataDurability: preferred
       {{- end }}
   {{- end }}
+  {{- if $backup.enabled }}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters: {barmanObjectName: juicefs, serverName: {{ $folder }}}
+  {{- end }}
   bootstrap:
+    {{- if and $backup.enabled $backup.restore.folder }}
+    recovery:
+      source: backup
+      {{- with $backup.restore.time }}
+      recoveryTarget:
+        targetTime: {{ . | quote }}
+      {{- end }}
+    {{- else }}
     initdb:
+    {{- end }}
       database: juicefs
       owner: juicefs
       secret:
         name: {{ .Values.juicefsDatabase.credentialsSecret }}
+  {{- if and $backup.enabled $backup.restore.folder }}
+  externalClusters:
+    - name: backup
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters: {barmanObjectName: juicefs, serverName: {{ $backup.restore.folder }}}
+  {{- end }}
+{{- if $backup.enabled }}
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: juicefs
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    # The database outlives the release, and its disk fills up if it can't archive.
+    helm.sh/resource-policy: keep
+spec:
+  retentionPolicy: {{ $backup.retention }}
+  configuration:
+    destinationPath: {{ required "juicefsDatabase.backup.destinationPath is empty" $backup.destinationPath }}
+    {{- with $backup.endpointURL }}
+    endpointURL: {{ . }}
+    {{- end }}
+    s3Credentials:
+      accessKeyId: {name: {{ $backup.credentialsSecret }}, key: ACCESS_KEY_ID}
+      secretAccessKey: {name: {{ $backup.credentialsSecret }}, key: ACCESS_SECRET_KEY}
+    wal: {compression: gzip}
+    data: {compression: gzip}
+  instanceSidecarConfiguration:
+    env:
+      # Many S3-compatible stores reject the checksums that the AWS client adds by default.
+      - {name: AWS_REQUEST_CHECKSUM_CALCULATION, value: when_required}
+      - {name: AWS_RESPONSE_CHECKSUM_VALIDATION, value: when_required}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: juicefs
+  namespace: {{ .Release.Namespace }}
+spec:
+  schedule: {{ $backup.schedule | quote }}
+  immediate: true
+  backupOwnerReference: self
+  cluster: {name: juicefs}
+  method: plugin
+  pluginConfiguration: {name: barman-cloud.cloudnative-pg.io}
+{{- end }}
 {{- end }}

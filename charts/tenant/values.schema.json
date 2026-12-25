@@ -582,7 +582,7 @@
         "enabled": {
           "type": "boolean",
           "title": "Run a PostgreSQL cluster",
-          "description": "Needs CloudNativePG. It has no backup until the tenant adds one."
+          "description": "Needs CloudNativePG."
         },
         "image": {
           "type": "string",
@@ -653,6 +653,111 @@
           "type": "boolean",
           "title": "Collect its metrics",
           "description": "Needs the VictoriaMetrics operator."
+        },
+        "backup": {
+          "type": "object",
+          "title": "Backups",
+          "description": "Continuous backups to S3. Needs the Barman Cloud plugin.",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Back up to S3"
+            },
+            "destinationPath": {
+              "type": "string",
+              "title": "Bucket and path",
+              "pattern": "^(s3://.+)?$",
+              "examples": [
+                "s3://backups/databases"
+              ]
+            },
+            "endpointURL": {
+              "type": "string",
+              "title": "S3 address",
+              "description": "Empty uses AWS.",
+              "pattern": "^(https?://.+)?$",
+              "examples": [
+                "https://s3.example.com"
+              ]
+            },
+            "credentialsSecret": {
+              "type": "string",
+              "title": "S3 login",
+              "description": "Name of a Secret in the tenant's first namespace, with the keys ACCESS_KEY_ID and ACCESS_SECRET_KEY.",
+              "x-ui-widget": "secret-name"
+            },
+            "schedule": {
+              "type": "string",
+              "title": "Full backup schedule",
+              "description": "Cron format that starts with seconds. Changes in between are saved continuously."
+            },
+            "retention": {
+              "type": "string",
+              "title": "Keep for",
+              "description": "Number of days, weeks or months, such as 30d.",
+              "pattern": "^[1-9][0-9]*[dwm]$"
+            },
+            "folder": {
+              "type": "string",
+              "title": "Folder",
+              "description": "Folder inside the path. Empty uses the tenant's name. It must be empty or unused in S3."
+            },
+            "restore": {
+              "type": "object",
+              "title": "Restore",
+              "description": "Read only when the database is created. Delete the old cluster first and choose a new folder.",
+              "additionalProperties": false,
+              "properties": {
+                "folder": {
+                  "type": "string",
+                  "title": "Restore from this folder"
+                },
+                "time": {
+                  "type": "string",
+                  "title": "Restore to this time",
+                  "description": "Empty restores everything.",
+                  "examples": [
+                    "2026-01-31T12:00:00Z"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "replica": {
+          "type": "object",
+          "title": "Distant copy",
+          "description": "One more instance, for example in another region. Commits never wait for it, and it never takes over by itself.",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Run a distant copy"
+            },
+            "storageClassName": {
+              "type": "string",
+              "title": "StorageClass",
+              "description": "Must exist on the chosen nodes. Counts toward the quota.",
+              "x-ui-widget": "storage-class"
+            },
+            "nodeSelector": {
+              "type": "object",
+              "title": "Node labels",
+              "description": "Runs only on nodes with all of these labels.",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "tolerations": {
+              "type": "array",
+              "title": "Tolerations",
+              "description": "Taints it may run on.",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
         }
       }
     }

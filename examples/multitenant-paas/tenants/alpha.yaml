@@ -1,5 +1,7 @@
-# Central monitoring and logging, with a database.
+# Central monitoring and logging, with a database that is backed up.
 namespaces:
   - name: alpha
 domains: [alpha.example.com]
-postgres: {enabled: true}
+postgres:
+  enabled: true
+  backup: {enabled: true, destinationPath: s3://backups-alpha}

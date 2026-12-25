@@ -76,6 +76,15 @@ juicefsDatabase:
   nodeSelector: {}
   tolerations: []
   credentialsSecret: juicefs-database
+  backup:
+    enabled: false
+    destinationPath: ""
+    endpointURL: ""
+    credentialsSecret: juicefs-database-backup
+    schedule: "0 0 2 * * *"
+    retention: 30d
+    folder: ""
+    restore: {folder: "", time: ""}
 
 networkPolicy:
   enabled: true

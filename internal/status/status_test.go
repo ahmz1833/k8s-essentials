@@ -98,13 +98,13 @@ func TestSuspendedBackupsDoNotCount(t *testing.T) {
 		"version -o json":              `{"serverVersion":{"gitVersion":"v1.33.2"}}`,
 		"helm list":                    `[]`,
 		"get customresourcedefinition": "found",
-		"-o json --request-timeout=20s clusters.postgresql.cnpg.io":         `{"items":[{"metadata":{"namespace":"a","name":"on"}},{"metadata":{"namespace":"a","name":"off"}}]}`,
+		"-o json --request-timeout=20s clusters.postgresql.cnpg.io":         `{"items":[{"metadata":{"namespace":"a","name":"on"}},{"metadata":{"namespace":"a","name":"off"},"status":{"conditions":[{"type":"LastBackupSucceeded","status":"False"}]}},{"metadata":{"namespace":"a","name":"copy"},"spec":{"replica":{"enabled":true}}}]}`,
 		"-o json --request-timeout=20s scheduledbackups.postgresql.cnpg.io": `{"items":[{"metadata":{"namespace":"a"},"spec":{"cluster":{"name":"on"}}},{"metadata":{"namespace":"a"},"spec":{"suspend":true,"cluster":{"name":"off"}}}]}`,
 	}, &cluster.Cluster{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(report.Databases) != 2 || !report.Databases[0].Backup || report.Databases[1].Backup {
+	if len(report.Databases) != 3 || !report.Databases[0].Backup || report.Databases[1].Backup || report.Databases[1].Replica || report.Databases[0].BackupFailed || !report.Databases[1].BackupFailed || !report.Databases[2].Replica {
 		t.Errorf("got %+v", report.Databases)
 	}
 }

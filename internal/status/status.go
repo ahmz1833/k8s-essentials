@@ -74,6 +74,10 @@ type Database struct {
 	Instances int    `json:"instances"`
 	Ready     int    `json:"ready"`
 	Backup    bool   `json:"backup"`
+	// BackupFailed also covers changes that can't be archived.
+	BackupFailed bool `json:"backupFailed"`
+	// Replica marks a copy of another database, which needs no backup of its own.
+	Replica bool `json:"replica"`
 }
 
 type metadata struct {
@@ -340,9 +344,13 @@ func (r reader) databases(ctx context.Context) ([]Database, error) {
 			Metadata metadata `json:"metadata"`
 			Spec     struct {
 				Instances int `json:"instances"`
+				Replica   struct {
+					Enabled bool `json:"enabled"`
+				} `json:"replica"`
 			} `json:"spec"`
 			Status struct {
-				ReadyInstances int `json:"readyInstances"`
+				ReadyInstances int         `json:"readyInstances"`
+				Conditions     []condition `json:"conditions"`
 			} `json:"status"`
 		} `json:"items"`
 	}
@@ -365,7 +373,12 @@ func (r reader) databases(ctx context.Context) ([]Database, error) {
 	for _, item := range clusters.Items {
 		database := Database{
 			Namespace: item.Metadata.Namespace, Name: item.Metadata.Name,
-			Instances: item.Spec.Instances, Ready: item.Status.ReadyInstances,
+			Instances: item.Spec.Instances, Ready: item.Status.ReadyInstances, Replica: item.Spec.Replica.Enabled,
+		}
+		for _, condition := range item.Status.Conditions {
+			if (condition.Type == "LastBackupSucceeded" || condition.Type == "ContinuousArchiving") && condition.Status == "False" {
+				database.BackupFailed = true
+			}
 		}
 		for _, schedule := range schedules.Items {
 			if !schedule.Spec.Suspend && schedule.Metadata.Namespace == database.Namespace && schedule.Spec.Cluster.Name == database.Name {

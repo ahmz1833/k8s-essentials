@@ -7,3 +7,6 @@
 - {operator: victoria-metrics-operator, when: {postgres.enabled: true, postgres.scrape: true}}
 - platform: longhornLocal.enabled
   when: {postgres.enabled: true, postgres.storageClassName: longhorn-local}
+- {operator: plugin-barman-cloud, when: {postgres.enabled: true, postgres.backup.enabled: true}}
+- platform: longhornLocal.enabled
+  when: {postgres.enabled: true, postgres.replica.enabled: true, postgres.replica.storageClassName: longhorn-local}

@@ -78,12 +78,18 @@ function Report({ status }: { status: Status }) {
             database.namespace,
             database.name,
             <State key="state" bad={database.ready < database.instances}>{`${database.ready}/${database.instances} ready`}</State>,
-            <State key="backup" warn={!database.backup}>{database.backup ? "Scheduled" : "None"}</State>,
+            <State key="backup" bad={database.backupFailed} warn={!database.backup && !database.replica}>{backupState(database)}</State>,
           ]}
         </Part>
       )}
     </div>
   )
+}
+
+function backupState(database: Status["databases"][number]) {
+  if (database.backupFailed) return "Failing"
+  if (database.replica) return "Copy of another"
+  return database.backup ? "Scheduled" : "None"
 }
 
 function Warnings({ status, wantedClass }: { status: Status; wantedClass: string }) {

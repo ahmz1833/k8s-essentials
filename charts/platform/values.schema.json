@@ -482,6 +482,77 @@
           "title": "Database login",
           "description": "Name of a kubernetes.io/basic-auth Secret in the k8s-essentials namespace with the username juicefs.",
           "x-ui-widget": "secret-name"
+        },
+        "backup": {
+          "type": "object",
+          "title": "Backups",
+          "description": "Continuous backups to S3. Needs the Barman Cloud plugin.",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Back up to S3"
+            },
+            "destinationPath": {
+              "type": "string",
+              "title": "Bucket and path",
+              "pattern": "^(s3://.+)?$",
+              "examples": [
+                "s3://backups/databases"
+              ]
+            },
+            "endpointURL": {
+              "type": "string",
+              "title": "S3 address",
+              "description": "Empty uses AWS.",
+              "pattern": "^(https?://.+)?$",
+              "examples": [
+                "https://s3.example.com"
+              ]
+            },
+            "credentialsSecret": {
+              "type": "string",
+              "title": "S3 login",
+              "description": "Name of a Secret in the k8s-essentials namespace, with the keys ACCESS_KEY_ID and ACCESS_SECRET_KEY.",
+              "x-ui-widget": "secret-name"
+            },
+            "schedule": {
+              "type": "string",
+              "title": "Full backup schedule",
+              "description": "Cron format that starts with seconds. Changes in between are saved continuously."
+            },
+            "retention": {
+              "type": "string",
+              "title": "Keep for",
+              "description": "Number of days, weeks or months, such as 30d.",
+              "pattern": "^[1-9][0-9]*[dwm]$"
+            },
+            "folder": {
+              "type": "string",
+              "title": "Folder",
+              "description": "Folder inside the path. Empty uses juicefs. It must be empty or unused in S3."
+            },
+            "restore": {
+              "type": "object",
+              "title": "Restore",
+              "description": "Read only when the database is created. Delete the old cluster first and choose a new folder.",
+              "additionalProperties": false,
+              "properties": {
+                "folder": {
+                  "type": "string",
+                  "title": "Restore from this folder"
+                },
+                "time": {
+                  "type": "string",
+                  "title": "Restore to this time",
+                  "description": "Empty restores everything.",
+                  "examples": [
+                    "2026-01-31T12:00:00Z"
+                  ]
+                }
+              }
+            }
+          }
         }
       }
     },

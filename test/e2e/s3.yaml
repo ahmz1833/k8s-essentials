@@ -1,0 +1,48 @@
+# An S3 server for the backup test. Everything here is thrown away with the cluster.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: postgres-backup
+  namespace: team
+stringData:
+  ACCESS_KEY_ID: test
+  ACCESS_SECRET_KEY: only-for-tests
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: s3
+  namespace: team
+spec:
+  selector:
+    matchLabels: {app: s3}
+  template:
+    metadata:
+      labels: {app: s3}
+    spec:
+      initContainers:
+        - name: bucket
+          image: ghcr.io/versity/versitygw:v1.12.0
+          command: [mkdir, -p, /data/buckets/backups, /data/metadata]
+          volumeMounts: [{name: data, mountPath: /data}]
+      containers:
+        - name: s3
+          image: ghcr.io/versity/versitygw:v1.12.0
+          args: [--port, ":7070", posix, --sidecar, /data/metadata, /data/buckets]
+          env:
+            - name: ROOT_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: postgres-backup, key: ACCESS_KEY_ID}}
+            - name: ROOT_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: postgres-backup, key: ACCESS_SECRET_KEY}}
+          readinessProbe: {tcpSocket: {port: 7070}}
+          volumeMounts: [{name: data, mountPath: /data}]
+      volumes: [{name: data, emptyDir: {}}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: s3
+  namespace: team
+spec:
+  selector: {app: s3}
+  ports: [{port: 7070}]

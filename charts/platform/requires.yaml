@@ -10,3 +10,4 @@
 - {operator: cloudnative-pg, when: {juicefsDatabase.enabled: true}}
 - platform: longhornLocal.enabled
   when: {juicefsDatabase.enabled: true, juicefsDatabase.storageClassName: longhorn-local}
+- {operator: plugin-barman-cloud, when: {juicefsDatabase.enabled: true, juicefsDatabase.backup.enabled: true}}

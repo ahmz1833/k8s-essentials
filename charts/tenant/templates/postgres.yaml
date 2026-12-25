@@ -1,4 +1,9 @@
 {{- if .Values.postgres.enabled }}
+{{- $backup := .Values.postgres.backup }}
+{{- $folder := $backup.folder | default .Values.name }}
+{{- if and $backup.enabled (eq $folder $backup.restore.folder) }}
+{{- fail "postgres.backup: a restored database can't write to the folder it is restored from: choose a new folder" }}
+{{- end }}
 {{- $namespace := (first .Values.namespaces).name }}
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
@@ -42,10 +47,121 @@ spec:
       dataDurability: preferred
       {{- end }}
   {{- end }}
+  {{- if $backup.enabled }}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters: {barmanObjectName: postgres, serverName: {{ $folder }}}
+  {{- end }}
   bootstrap:
+    {{- if and $backup.enabled $backup.restore.folder }}
+    recovery:
+      source: backup
+      {{- with $backup.restore.time }}
+      recoveryTarget:
+        targetTime: {{ . | quote }}
+      {{- end }}
+    {{- else }}
     initdb:
+    {{- end }}
       database: app
       owner: app
+  {{- if and $backup.enabled $backup.restore.folder }}
+  externalClusters:
+    - name: backup
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters: {barmanObjectName: postgres, serverName: {{ $backup.restore.folder }}}
+  {{- end }}
+{{- if $backup.enabled }}
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: postgres
+  namespace: {{ $namespace }}
+  annotations:
+    # The database outlives the release, and its disk fills up if it can't archive.
+    helm.sh/resource-policy: keep
+spec:
+  retentionPolicy: {{ $backup.retention }}
+  configuration:
+    destinationPath: {{ required "postgres.backup.destinationPath is empty" $backup.destinationPath }}
+    {{- with $backup.endpointURL }}
+    endpointURL: {{ . }}
+    {{- end }}
+    s3Credentials:
+      accessKeyId: {name: {{ $backup.credentialsSecret }}, key: ACCESS_KEY_ID}
+      secretAccessKey: {name: {{ $backup.credentialsSecret }}, key: ACCESS_SECRET_KEY}
+    wal: {compression: gzip}
+    data: {compression: gzip}
+  instanceSidecarConfiguration:
+    env:
+      # Many S3-compatible stores reject the checksums that the AWS client adds by default.
+      - {name: AWS_REQUEST_CHECKSUM_CALCULATION, value: when_required}
+      - {name: AWS_RESPONSE_CHECKSUM_VALIDATION, value: when_required}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: postgres
+  namespace: {{ $namespace }}
+spec:
+  schedule: {{ $backup.schedule | quote }}
+  immediate: true
+  backupOwnerReference: self
+  cluster: {name: postgres}
+  method: plugin
+  pluginConfiguration: {name: barman-cloud.cloudnative-pg.io}
+{{- end }}
+{{- if .Values.postgres.replica.enabled }}
+---
+# A cluster of its own, so that commits never wait for it and a failover never picks it.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres-replica
+  namespace: {{ $namespace }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  {{- with .Values.postgres.image }}
+  imageName: {{ . }}
+  {{- end }}
+  instances: 1
+  storage:
+    size: {{ .Values.postgres.size }}
+    {{- with .Values.postgres.replica.storageClassName }}
+    storageClass: {{ . }}
+    {{- end }}
+  resources:
+    {{- toYaml .Values.postgres.resources | nindent 4 }}
+  affinity:
+    {{- with .Values.postgres.replica.nodeSelector }}
+    nodeSelector: {{ toJson . }}
+    {{- end }}
+    {{- with .Values.postgres.replica.tolerations }}
+    tolerations: {{ toJson . }}
+    {{- end }}
+  bootstrap:
+    pg_basebackup:
+      source: postgres
+  replica:
+    enabled: true
+    source: postgres
+  externalClusters:
+    - name: postgres
+      connectionParameters: {host: postgres-rw, user: streaming_replica, dbname: postgres, sslmode: verify-full}
+      sslKey: {name: postgres-replication, key: tls.key}
+      sslCert: {name: postgres-replication, key: tls.crt}
+      sslRootCert: {name: postgres-ca, key: ca.crt}
+      {{- if $backup.enabled }}
+      # Lets it catch up after a long interruption, when the primary no longer has the changes.
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters: {barmanObjectName: postgres, serverName: {{ $folder }}}
+      {{- end }}
+{{- end }}
 {{- if .Values.postgres.scrape }}
 ---
 apiVersion: operator.victoriametrics.com/v1beta1
@@ -55,7 +171,7 @@ metadata:
   namespace: {{ $namespace }}
 spec:
   selector:
-    matchLabels: {cnpg.io/cluster: postgres, cnpg.io/podRole: instance}
+    matchLabels: {cnpg.io/podRole: instance}
   podMetricsEndpoints:
     - port: metrics
 {{- end }}

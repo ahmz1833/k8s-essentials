@@ -23,3 +23,5 @@ victoria-logs:
   enabled: true
   values:
     server: {persistentVolume: {size: 1Gi, storageClassName: standard}}
+plugin-barman-cloud:
+  enabled: true
