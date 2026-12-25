@@ -81,6 +81,39 @@ tests:
     asserts:
       - equal: {path: spec.affinity, value: {podAntiAffinityType: required, nodeSelector: {zone: a}, tolerations: [{key: zone, operator: Exists}]}}
 
+  - it: backs up to a folder of the tenant and keeps archiving after an uninstall
+    template: templates/postgres.yaml
+    set: {postgres: {enabled: true, backup: &backup {enabled: true, destinationPath: "s3://backups"}}}
+    asserts:
+      - equal: {path: "spec.plugins[0].parameters", value: {barmanObjectName: postgres, serverName: red}}
+        documentIndex: 0
+      - equal: {path: spec.bootstrap.initdb, value: {database: app, owner: app}}
+        documentIndex: 0
+      - equal: {path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep}
+        documentSelector: {path: kind, value: ObjectStore}
+  - it: restores from another folder
+    template: templates/postgres.yaml
+    documentIndex: 0
+    set: {postgres: {enabled: true, backup: {<<: *backup, folder: new, restore: {folder: red, time: "2026-01-31T12:00:00Z"}}}}
+    asserts:
+      - equal: {path: spec.bootstrap, value: {recovery: {source: backup, recoveryTarget: {targetTime: "2026-01-31T12:00:00Z"}, database: app, owner: app}}}
+      - equal: {path: "spec.externalClusters[0].plugin.parameters.serverName", value: red}
+  - it: never writes backups to the folder it restores from
+    template: templates/postgres.yaml
+    set: {postgres: {enabled: true, backup: {<<: *backup, restore: {folder: red}}}}
+    asserts:
+      - failedTemplate: {errorPattern: choose a new folder}
+  - it: keeps the distant copy out of commits and failovers
+    template: templates/postgres.yaml
+    set: {postgres: {enabled: true, instances: 2, replica: {enabled: true, nodeSelector: {zone: far}}}}
+    asserts:
+      - equal: {path: spec.instances, value: 2}
+        documentIndex: 0
+      - equal: {path: spec.replica, value: {enabled: true, source: postgres}}
+        documentSelector: {path: metadata.name, value: postgres-replica}
+      - equal: {path: spec.affinity, value: {nodeSelector: {zone: far}}}
+        documentSelector: {path: metadata.name, value: postgres-replica}
+
   - it: rejects a Grafana host outside the tenant's domains
     template: templates/grafana.yaml
     set: {monitoring.dedicated: true, monitoring.grafana.host: grafana.notred.example.com}

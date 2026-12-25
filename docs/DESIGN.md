@@ -56,7 +56,7 @@ Every operator can be switched on or off per cluster.
 | Metrics | `victoria-metrics-operator`, `prometheus-node-exporter`, `kube-state-metrics`, `kube-netcheck` |
 | Logging | `logging-operator`, `victoria-logs` |
 | Storage | `longhorn`, `juicefs-csi`, `csi-driver-nfs`, `local-path-provisioner` |
-| Databases | `cloudnative-pg` |
+| Databases | `cloudnative-pg`, `plugin-barman-cloud` |
 | Core | `metrics-server`, `etcd-defrag` |
 | Backup and security | `velero`, `kyverno`, `trivy-operator` |
 
@@ -94,6 +94,8 @@ Clusters run on CloudNativePG and recover from a lost node without manual steps:
 - `nodeSelector` and `tolerations` keep the instances on chosen nodes, for example those of one site. Each of these nodes needs the StorageClass.
 - Rebuilding needs a spare node, so three nodes keep the database available and four also restore the third copy while one is gone.
 
+Backups go to S3 through the [Barman Cloud plugin](https://cloudnative-pg.io/plugin-barman-cloud/), because CloudNativePG drops its built-in support in 1.32. A full backup runs every night and changes are archived continuously, so a restore can reach any point in time. Each database writes to its own folder, and a restored one always starts a new folder, so it can't damage the backup it came from.
+
 Moving an instance copies the whole database again, so draining a node takes longer with a large one.
 
 ## Layer 2: platform
@@ -126,6 +128,11 @@ Dedicated monitoring runs in `<tenant>-ops`, which exists only when needed. It i
 A tenant can have one PostgreSQL cluster in its first namespace. The admin sets instances, disk and version in the tenant file. The tenant manages databases, users, poolers and backups through their own resources, and can't edit the cluster itself, so their changes never conflict with the next apply.
 
 No backup is configured by default, because replication and backup are separate choices. The UI warns about a cluster without one.
+
+A distant copy is optional, for example in another region. It is a separate cluster that follows the main one:
+
+- Commits never wait for it. As a normal instance, it would slow down every commit while a nearby one is missing.
+- It never takes over by itself, because it can lack the latest commits and the application may be far away. An admin promotes it.
 
 ### Isolation
 

@@ -62,6 +62,13 @@ tests:
     asserts:
       - equal: {path: spec.postgresql.synchronous.dataDurability, value: preferred}
 
+  - it: restores the JuiceFS database with its own login
+    template: templates/juicefs-database.yaml
+    documentIndex: 0
+    set: {juicefsDatabase: {enabled: true, backup: {enabled: true, destinationPath: "s3://backups", folder: new, restore: {folder: juicefs}}}}
+    asserts:
+      - equal: {path: spec.bootstrap, value: {recovery: {source: backup, database: juicefs, owner: juicefs, secret: {name: juicefs-database}}}}
+
   - it: collects logs from every node by default
     template: templates/logging.yaml
     documentSelector: {path: kind, value: FluentbitAgent}

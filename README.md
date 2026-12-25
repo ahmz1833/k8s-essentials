@@ -145,6 +145,72 @@ podCIDRs: [10.42.0.0/16] # k3s default
 
 Settings for every tenant go in `tenant-defaults.yaml`. See the [defaults](charts/tenant/values.yaml) and the [multi-tenant example](examples/multitenant-paas).
 
+### Database backups
+
+Enable `plugin-barman-cloud`, which needs cert-manager, and say where the backups go. This works for every S3-compatible store:
+
+```yaml
+# clusters/my-cluster/tenants/alpha.yaml
+postgres:
+  enabled: true
+  backup:
+    enabled: true
+    destinationPath: s3://my-backups/databases
+    endpointURL: https://s3.example.com # leave out for AWS
+```
+
+Add the keys to your [secrets](#secrets) as `postgres-backup`, in the tenant's first namespace. Tenants can read them, so give each tenant keys that open only its own bucket:
+
+```sh
+kubectl create secret generic postgres-backup -n alpha \
+  --from-literal=ACCESS_KEY_ID=YOUR_ID --from-literal=ACCESS_SECRET_KEY=YOUR_KEY --dry-run=client -o yaml
+```
+
+The database is saved in full every night and its changes continuously, and backups are kept for 30 days. The JuiceFS database has the same settings under `juicefsDatabase.backup` in `platform.yaml`, with a Secret called `juicefs-database-backup` in `k8s-essentials`.
+
+A new database gets its first full backup at once. After turning backups on for an existing one, or restoring one, start it yourself instead of waiting for the night. The overview in the UI shows when backups fail.
+
+```sh
+kubectl create -f - <<EOF
+apiVersion: postgresql.cnpg.io/v1
+kind: Backup
+metadata: {generateName: manual-, namespace: alpha}
+spec: {cluster: {name: postgres}, method: plugin, pluginConfiguration: {name: barman-cloud.cloudnative-pg.io}}
+EOF
+```
+
+To restore, delete the database if it still exists, name its old folder and a new one, and apply. The old folder is the tenant's name unless you set another:
+
+```sh
+kubectl delete cluster.postgresql.cnpg.io postgres -n alpha # deletes its data
+```
+
+```yaml
+    folder: alpha-2
+    restore: {folder: alpha, time: "2026-01-31T12:00:00Z"} # without a time, restores everything
+```
+
+### Distant copy
+
+A database can have one more copy, for example in another region. Commits never wait for it and it never takes over by itself:
+
+```yaml
+postgres:
+  replica:
+    enabled: true
+    storageClassName: local-path # must exist on that node
+    nodeSelector: {topology.kubernetes.io/region: abroad}
+    tolerations: [{key: abroad, operator: Exists}]
+```
+
+Applications read from it at `postgres-replica-r`. If the main database is lost for good, make the copy writable. Then connect to `postgres-replica-rw` with the login in the `postgres-replica-app` Secret, and turn off `replica` in the file so that the next apply leaves the database alone:
+
+```sh
+kubectl patch cluster.postgresql.cnpg.io postgres-replica -n alpha --type merge -p '{"spec":{"replica":{"enabled":false}}}'
+```
+
+Without backups, delete and recreate the copy if it was disconnected for so long that the main database no longer has the changes it missed. Do the same after restoring the main database.
+
 Uninstalling a tenant removes its access but keeps its namespaces, workloads, network isolation and database. Delete the namespaces yourself when you no longer need the data.
 
 ## Access

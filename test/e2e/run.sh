@@ -48,6 +48,48 @@ retry has_containers
 query_team 'count({namespace!~"team|team-ops",namespace!=""})' | grep -q '"result":\[\]'
 kubectl wait -n team --for=condition=Ready cluster.postgresql.cnpg.io/postgres --timeout=300s
 
+echo "Checking that a database can be backed up, copied and restored"
+kubectl apply -f test/e2e/s3.yaml
+kubectl rollout status -n team deployment/s3 --timeout=120s
+sql() { kubectl exec -n team "$1-1" -c postgres -- psql -qtA app -c "$2"; }
+sql postgres "CREATE TABLE notes AS SELECT 'kept' AS text"
+cp -r test/e2e/cluster "$work/cluster"
+cat >"$work/cluster/tenant-defaults.yaml" <<EOF
+postgres:
+  backup: {enabled: true, destinationPath: s3://backups, endpointURL: http://s3:7070}
+  replica: {enabled: true, storageClassName: standard}
+EOF
+bin/k8s-essentials apply "$work/cluster" --only tenant-team --yes
+has_backup_tool() { kubectl get pod -n team postgres-1 -o jsonpath='{.spec.initContainers[*].name}' | grep -q barman && kubectl wait -n team --for=condition=Ready pod/postgres-1 --timeout=5s; }
+retry has_backup_tool
+# The scheduled one can run before the pod restarts with the backup tool.
+kubectl create -f - <<EOF
+apiVersion: postgresql.cnpg.io/v1
+kind: Backup
+metadata: {name: first, namespace: team}
+spec: {cluster: {name: postgres}, method: plugin, pluginConfiguration: {name: barman-cloud.cloudnative-pg.io}}
+EOF
+backed_up() { kubectl get backups.postgresql.cnpg.io -n team -o jsonpath='{.items[*].status.phase}' | grep -q completed; }
+retry backed_up
+copied() { test "$(sql postgres-replica "SELECT text FROM notes")" = kept; }
+retry copied
+# Only the archived changes hold this row, because it is newer than the full backup.
+sql postgres "INSERT INTO notes VALUES ('archived')"
+archived=$(sql postgres "SELECT pg_walfile_name(pg_current_wal_lsn())")
+sql postgres "SELECT pg_switch_wal()"
+is_archived() { test ! "$(sql postgres "SELECT last_archived_wal FROM pg_stat_archiver")" "<" "$archived"; }
+retry is_archived
+kubectl delete cluster.postgresql.cnpg.io -n team postgres-replica postgres
+sed -i 's/endpointURL/folder: restored, restore: {folder: team}, endpointURL/' "$work/cluster/tenant-defaults.yaml"
+bin/k8s-essentials apply "$work/cluster" --only tenant-team --yes
+restored() { test "$(sql postgres "SELECT count(*) FROM notes")" = 2; }
+retry restored
+copied_all() { test "$(sql postgres-replica "SELECT count(*) FROM notes")" = 2; }
+retry copied_all
+kubectl patch cluster.postgresql.cnpg.io postgres-replica -n team --type merge -p '{"spec":{"replica":{"enabled":false}}}'
+promoted() { sql postgres-replica "INSERT INTO notes VALUES ('promoted')" && kubectl get secret -n team postgres-replica-app; }
+retry promoted
+
 echo "Checking that tenants are held to their own domains and priority"
 ingress() { kubectl create ingress web -n team --rule="$1/*=web:80" --dry-run=server; }
 pod() { kubectl run web -n team --image=web --overrides="{\"spec\":{\"priorityClassName\":\"$1\"}}" --dry-run=server; }

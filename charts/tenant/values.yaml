@@ -76,3 +76,17 @@ postgres:
     requests: {cpu: 100m, memory: 512Mi}
     limits: {cpu: "1", memory: 1Gi}
   scrape: true
+  backup:
+    enabled: false
+    destinationPath: ""
+    endpointURL: ""
+    credentialsSecret: postgres-backup
+    schedule: "0 0 2 * * *"
+    retention: 30d
+    folder: ""
+    restore: {folder: "", time: ""}
+  replica:
+    enabled: false
+    storageClassName: longhorn-local
+    nodeSelector: {}
+    tolerations: []

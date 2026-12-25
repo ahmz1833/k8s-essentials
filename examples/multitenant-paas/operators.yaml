@@ -7,6 +7,7 @@ victoria-metrics-operator: {enabled: true}
 logging-operator: {enabled: true}
 victoria-logs: {enabled: true}
 cloudnative-pg: {enabled: true}
+plugin-barman-cloud: {enabled: true}
 longhorn: {enabled: true}
 local-path-provisioner: {enabled: true}
 juicefs-csi:
