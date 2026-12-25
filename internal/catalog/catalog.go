@@ -18,6 +18,7 @@ type Operator struct {
 	Description  string         `json:"description"`
 	Category     string         `json:"category"`
 	Homepage     string         `json:"homepage"`
+	Requirements []string       `json:"requirements,omitempty"`
 	Chart        Chart          `json:"chart"`
 	Namespace    string         `json:"namespace"`
 	Privileged   bool           `json:"privileged,omitempty"`

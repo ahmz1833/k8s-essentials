@@ -1,0 +1,55 @@
+name: csi-driver-nfs
+title: NFS CSI driver
+description: Shared volumes on an existing NFS server or NAS.
+category: storage
+homepage: https://github.com/kubernetes-csi/csi-driver-nfs
+requirements:
+  - An NFS server reachable from every node.
+chart:
+  repository: https://raw.githubusercontent.com/kubernetes-csi/csi-driver-nfs/master/charts
+  name: csi-driver-nfs
+  version: 4.13.6
+namespace: csi-driver-nfs
+privileged: true
+values:
+  storageClass:
+    create: false
+schema:
+  type: object
+  properties:
+    storageClass:
+      type: object
+      title: StorageClass
+      properties:
+        create:
+          type: boolean
+          title: Create a StorageClass
+        name:
+          type: string
+          title: Name
+          examples: [nfs]
+        parameters:
+          type: object
+          title: NFS export
+          properties:
+            server:
+              type: string
+              title: Server
+              examples: [nas.example.com]
+            share:
+              type: string
+              title: Exported path
+              examples: [/volumes]
+        reclaimPolicy:
+          type: string
+          title: When a claim is deleted
+          enum: [Delete, Retain]
+      if:
+        properties:
+          create: {const: true}
+        required: [create]
+      then:
+        required: [name, parameters]
+        properties:
+          parameters:
+            required: [server, share]

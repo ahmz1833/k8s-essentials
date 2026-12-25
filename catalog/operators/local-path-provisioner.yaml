@@ -1,0 +1,53 @@
+name: local-path-provisioner
+title: Local path provisioner
+description: Volumes on a node's own disk, for workloads that replicate their data or can lose it.
+category: storage
+homepage: https://github.com/rancher/local-path-provisioner
+requirements:
+  - Volume sizes are not enforced, so a workload can fill the node's disk.
+chart:
+  repository: https://charts.containeroo.ch
+  name: local-path-provisioner
+  version: 0.0.40
+namespace: local-path-storage
+privileged: true
+preinstalled:
+  apiVersion: apps/v1
+  kind: Deployment
+  namespace: kube-system
+  name: local-path-provisioner
+values:
+  storageClass:
+    name: local-path
+    defaultClass: false
+    reclaimPolicy: Delete
+schema:
+  type: object
+  properties:
+    storageClass:
+      type: object
+      title: StorageClass
+      properties:
+        name:
+          type: string
+          title: Name
+        reclaimPolicy:
+          type: string
+          title: When a claim is deleted
+          enum: [Delete, Retain]
+    nodePathMap:
+      type: array
+      title: Directories
+      items:
+        type: object
+        required: [node, paths]
+        properties:
+          node:
+            type: string
+            title: Node
+            description: Use DEFAULT_PATH_FOR_NON_LISTED_NODES for all other nodes.
+          paths:
+            type: array
+            title: Paths
+            items:
+              type: string

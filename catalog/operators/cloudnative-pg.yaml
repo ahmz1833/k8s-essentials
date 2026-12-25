@@ -1,0 +1,18 @@
+name: cloudnative-pg
+title: CloudNativePG
+description: Runs PostgreSQL clusters with automatic failover.
+category: databases
+homepage: https://cloudnative-pg.io
+chart:
+  repository: https://cloudnative-pg.github.io/charts
+  name: cloudnative-pg
+  version: 0.30.0
+namespace: cnpg-system
+schema:
+  type: object
+  properties:
+    replicaCount:
+      type: integer
+      title: Operator replicas
+      minimum: 1
+      default: 1

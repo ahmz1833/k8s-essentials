@@ -1,0 +1,64 @@
+name: longhorn
+title: Longhorn
+description: Replicated block storage that keeps volumes available when a node fails.
+category: storage
+homepage: https://longhorn.io
+requirements:
+  - Kubernetes 1.34 or newer.
+  - open-iscsi on every node.
+  - An NFSv4.1 client on every node, for shared (RWX) volumes and NFS backups.
+  - Three nodes with free disk space for the default of three replicas.
+chart:
+  repository: https://charts.longhorn.io
+  name: longhorn
+  version: 1.13.1
+namespace: longhorn-system
+privileged: true
+values:
+  persistence:
+    # The cluster's defaultStorageClass decides this, so two classes never compete.
+    defaultClass: false
+    defaultClassReplicaCount: 3
+    reclaimPolicy: Delete
+schema:
+  type: object
+  properties:
+    persistence:
+      type: object
+      title: StorageClass
+      properties:
+        defaultClassReplicaCount:
+          type: integer
+          title: Replicas per volume
+          description: Copies kept on different nodes. Each copy uses the full volume size.
+          minimum: 1
+        reclaimPolicy:
+          type: string
+          title: When a claim is deleted
+          enum: [Delete, Retain]
+        defaultDataLocality:
+          type: string
+          title: Data locality
+          description: best-effort keeps one replica on the node that uses the volume.
+          enum: [disabled, best-effort]
+    defaultSettings:
+      type: object
+      title: Storage
+      properties:
+        defaultDataPath:
+          type: string
+          title: Data directory on each node
+          examples: [/var/lib/longhorn/]
+    defaultBackupStore:
+      type: object
+      title: Backups
+      properties:
+        backupTarget:
+          type: string
+          title: Backup target
+          examples: ["s3://backups@eu-central-1/"]
+        backupTargetCredentialSecret:
+          type: string
+          title: Credentials Secret
+          description: Name of a Secret in the longhorn-system namespace.
+          x-ui-widget: secret-name

@@ -20,6 +20,8 @@ This describes the design that v0.1.0 is being built to. The [roadmap](../README
 | Log aggregator | Fluentd | It works with the `Flow` and `Output` resources |
 | Ingress controller | Traefik | `ingress-nginx` was retired in March 2026 |
 | Domain ownership | `ValidatingAdmissionPolicy` | It is built into Kubernetes 1.30 and newer, so there is no webhook to keep running |
+| Default StorageClass | One, named in `cluster.yaml` | Longhorn and k3s both mark their own class as default |
+| JuiceFS metadata | PostgreSQL through CloudNativePG | Losing metadata makes the files in S3 unreadable, and Redis can lose recent writes |
 | Dedicated tenant monitoring | `<tenant>-ops` namespace | Tenants can't change or delete it |
 
 ## Topologies
@@ -27,7 +29,7 @@ This describes the design that v0.1.0 is being built to. The [roadmap](../README
 | Example | Layers | For |
 |---|---|---|
 | `org-centralized` | Operators, platform | One organization, with no tenancy overhead |
-| `multitenant-paas` | Operators, platform, tenants | Teams sharing a cluster, mixing central and dedicated services |
+| `multitenant-paas` | Operators, platform, tenants | Teams sharing a cluster of three or more nodes, mixing central and dedicated services and all three storage classes |
 
 ## Layer 1: operators
 
@@ -39,13 +41,31 @@ Every operator can be switched on or off per cluster.
 | TLS and secrets | `cert-manager`, `reflector`, `external-secrets` |
 | Metrics | `victoria-metrics-operator`, `prometheus-node-exporter`, `kube-state-metrics`, `kube-netcheck` |
 | Logging | `logging-operator`, `victoria-logs` |
-| Core | `metrics-server`, `local-path-provisioner` |
+| Storage | `longhorn`, `juicefs-csi`, `csi-driver-nfs`, `local-path-provisioner` |
+| Databases | `cloudnative-pg` |
+| Core | `metrics-server` |
 | Backup and security | `velero`, `kyverno`, `trivy-operator` |
 
 - k3s ships Traefik, `metrics-server` and `local-path-provisioner`. The catalog says how to detect them, so they aren't installed twice.
 - `logging-operator` must be 6.6.0 or newer. Older versions let anyone who can edit a `Flow` or `Output` run code in Fluentd ([CVE-2026-54680](https://github.com/kube-logging/logging-operator/security/advisories/GHSA-mjqf-28ph-426h)).
 - On-call scheduling and notification routing has no operator in v1. The slot is reserved for one open-source tool that does both.
 - `metallb` and `reloader` are out of scope for v1.
+
+### Storage
+
+A cluster can combine several classes, so each workload gets the storage it needs:
+
+| Class | Survives node loss | Volume size enforced | For |
+|---|---|---|---|
+| `longhorn` | Yes | Yes | Databases and other StatefulSets |
+| `juicefs` | Yes | Yes | Large or shared volumes in S3 |
+| NFS | Depends on the server | No | Clusters with an existing NAS |
+| `local-path` | No | No | Workloads that replicate their data, or can lose it |
+
+- JuiceFS checks usage every few seconds, so a volume written from several nodes can briefly exceed its quota.
+- JuiceFS keeps its metadata in PostgreSQL on Longhorn, which makes it as available as Longhorn itself.
+- `vmstorage` can use `local-path` when `replicationFactor` is 2 or more, because VictoriaMetrics keeps the copies.
+- The tool makes `defaultStorageClass` the only default. k3s may restore its own default when it restarts, so the overview warns when a cluster has two.
 
 ## Layer 2: platform
 
@@ -55,7 +75,10 @@ One chart with the resources shared by the whole cluster:
 - `VMCluster`, `VMAgent`, `VMAlert`, `VMAlertmanager` and Grafana.
 - `Logging`, `ClusterFlow` and `ClusterOutput`, sending to `victoria-logs` or another backend.
 - The `tenant-editor` and `tenant-deployer` ClusterRoles, a `tenant-low` PriorityClass and the admin-only `ci-identities` namespace.
+- An optional PostgreSQL cluster for JuiceFS metadata.
 - The optional domain ownership policy.
+
+Every persistent workload in this chart and the tenant chart has a `storageClassName` setting. Left empty, it uses the cluster default.
 
 ## Layer 3: tenant
 
@@ -77,6 +100,7 @@ Dedicated monitoring runs in `<tenant>-ops`, which exists only when needed. `Iss
 - **Egress:** any address outside the cluster is allowed. A `NetworkPolicy` can't tell the internet from other namespaces, so the cluster's pod CIDRs are excluded. More ranges, such as cloud metadata, can be blocked.
 - **Pods:** namespaces enforce the `baseline` Pod Security level and warn on `restricted`, so common charts still run.
 - **Quotas:** by default 4 CPU and 8 GiB requested, 8 CPU and 16 GiB limits, 50 pods and 50 GiB of storage. `NodePort` and `LoadBalancer` Services are blocked.
+- **Storage quotas:** the total applies across all classes, and each class can have its own limit. `local-path` is set to 0 until a tenant is allowed to use it. Monitoring in `<tenant>-ops` isn't affected.
 - **Domains:** tenants may use only their own domains in `Ingress` and `Certificate` resources.
 - **Deletion:** namespaces survive `helm uninstall`, so a mistake can't delete a tenant's workloads.
 
@@ -111,7 +135,7 @@ Each directory in `clusters/` or `examples/` holds:
 
 | File | Contains |
 |---|---|
-| `cluster.yaml` | Kubeconfig context and pod CIDRs |
+| `cluster.yaml` | Kubeconfig context, pod CIDRs and default StorageClass |
 | `operators.yaml` | Enabled operators and their values |
 | `platform.yaml` | Platform chart values |
 | `tenant-defaults.yaml` | Values shared by every tenant |

@@ -1,0 +1,56 @@
+name: juicefs-csi
+title: JuiceFS CSI
+description: Large shared volumes stored in S3, with a quota enforced on each volume.
+category: storage
+homepage: https://juicefs.com/docs/csi/introduction/
+requirements:
+  - An S3-compatible bucket.
+  - A PostgreSQL database for metadata. Losing it makes the files in S3 unreadable, so back it up.
+chart:
+  repository: https://juicedata.github.io/charts/
+  name: juicefs-csi-driver
+  version: 0.34.0
+namespace: juicefs
+privileged: true
+values:
+  dashboard:
+    enabled: false
+  storageClasses:
+    - name: juicefs
+      enabled: false
+      existingSecret: juicefs
+      reclaimPolicy: Retain
+      allowVolumeExpansion: true
+      mountPod:
+        # One mount pod runs per volume on each node using it; upstream requests a full CPU for each.
+        resources:
+          requests: {cpu: 100m, memory: 256Mi}
+          limits: {cpu: "2", memory: 2Gi}
+schema:
+  type: object
+  properties:
+    storageClasses:
+      type: array
+      title: StorageClasses
+      items:
+        type: object
+        required: [name]
+        properties:
+          name:
+            type: string
+            title: Name
+          enabled:
+            type: boolean
+            title: Create this class
+          existingSecret:
+            type: string
+            title: Connection Secret
+            description: Secret in the juicefs namespace with the keys name, metaurl, storage, bucket, access-key and secret-key.
+            x-ui-widget: secret-name
+          reclaimPolicy:
+            type: string
+            title: When a claim is deleted
+            enum: [Delete, Retain]
+          allowVolumeExpansion:
+            type: boolean
+            title: Allow volumes to grow
