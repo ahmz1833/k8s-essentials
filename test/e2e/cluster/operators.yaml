@@ -1,0 +1,17 @@
+cert-manager:
+  enabled: true
+reflector:
+  enabled: true
+victoria-metrics-operator:
+  enabled: true
+csi-driver-nfs:
+  enabled: true
+  values:
+    # Never mounted: a second class is only needed to test switching the default.
+    storageClass: {create: true, name: nfs, parameters: {server: nfs.example.com, share: /}}
+metrics-server:
+  enabled: true
+  values:
+    args: [--kubelet-insecure-tls]
+cloudnative-pg:
+  enabled: true

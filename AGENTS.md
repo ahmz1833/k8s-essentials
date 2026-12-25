@@ -24,6 +24,7 @@
 
 - `catalog/operators/`: one file per operator, in the format of `schemas/operator.schema.json`.
 - `schemas/`: formats of files that are not chart values.
-- `cmd/`, `internal/`: the command-line tool.
+- `cmd/`, `internal/`: the command-line tool. `internal/deploy` is the only package that changes a cluster.
+- `test/e2e/`: installs operators on a throwaway cluster.
 - `clusters/`: real cluster configs. Git ignores it; never commit its contents.
 - The `Makefile` lists every check; run those that cover your change.
