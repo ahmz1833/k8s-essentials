@@ -40,7 +40,7 @@ func newCommand() *cobra.Command {
 	}
 	command.PersistentFlags().StringVar(&place.clusters, "clusters", "clusters", "folder that holds one folder per cluster")
 	command.PersistentFlags().StringVar(&place.root, "root", "", "use the catalog and charts in this copy of the k8s-essentials repository, not the built-in ones")
-	command.AddCommand(validateCommand(&place), diffCommand(&place), applyCommand(&place), exportCommand(&place), accessCommand(&place))
+	command.AddCommand(validateCommand(&place), diffCommand(&place), applyCommand(&place), exportCommand(&place), accessCommand(&place), uiCommand(&place))
 	return command
 }
 
