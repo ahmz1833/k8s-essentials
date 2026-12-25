@@ -7,6 +7,7 @@ This describes the design that v0.1.0 is being built to. The [roadmap](../README
 - **Plain Helm.** Each operator, the platform and each tenant is its own release, so a change affects only what it names. The tool prints every `helm` command it runs.
 - **Schemas drive everything.** The same JSON Schema validates values in Helm and builds the form in the UI. Adding an operator or chart field needs no frontend change.
 - **Local only.** The tool uses your kubeconfig contexts and installs no controller of its own.
+- **Any conformant cluster.** Only standard Kubernetes APIs are used. The reference setups are vanilla Kubernetes with Calico and k3s with Flannel, both on Kubernetes 1.30 or newer.
 
 ## Decisions
 
@@ -15,20 +16,104 @@ This describes the design that v0.1.0 is being built to. The [roadmap](../README
 | Helm engine | `helm` with `helm-diff` | Commands stay easy to audit and repeat by hand |
 | Release records | One admin-only namespace | Helm stores values in Secrets, which tenants can read in their own namespaces |
 | Secrets | `sops` and age files holding Kubernetes Secrets | Charts refer to Secrets by name, so values stay out of release records and diffs |
-| Metrics storage | Always `VMCluster` | One storage model for the platform and tenants |
+| Metrics storage | Always `VMCluster` | `VMSingle` has caused bugs in practice, and one storage model serves the platform and tenants |
 | Log aggregator | Fluentd | It works with the `Flow` and `Output` resources |
 | Ingress controller | Traefik | `ingress-nginx` was retired in March 2026 |
 | Domain ownership | `ValidatingAdmissionPolicy` | It is built into Kubernetes 1.30 and newer, so there is no webhook to keep running |
 | Dedicated tenant monitoring | `<tenant>-ops` namespace | Tenants can't change or delete it |
 
-## Tenant isolation
+## Topologies
 
-- Namespaces of one tenant share the `k8s-essentials.io/tenant` label and can reach each other. Traffic from other namespaces is denied, apart from ingress and monitoring.
-- Egress to any address outside the cluster is allowed. A `NetworkPolicy` can't tell the internet from other namespaces, so the cluster's pod CIDRs are excluded.
-- Namespaces survive `helm uninstall`, so a mistake can't delete a tenant's workloads.
+| Example | Layers | For |
+|---|---|---|
+| `org-centralized` | Operators, platform | One organization, with no tenancy overhead |
+| `multitenant-paas` | Operators, platform, tenants | Teams sharing a cluster, mixing central and dedicated services |
+
+## Layer 1: operators
+
+Every operator can be switched on or off per cluster.
+
+| Group | Operators |
+|---|---|
+| Networking | `traefik`, `external-dns` |
+| TLS and secrets | `cert-manager`, `reflector`, `external-secrets` |
+| Metrics | `victoria-metrics-operator`, `prometheus-node-exporter`, `kube-state-metrics`, `kube-netcheck` |
+| Logging | `logging-operator`, `victoria-logs` |
+| Core | `metrics-server`, `local-path-provisioner` |
+| Backup and security | `velero`, `kyverno`, `trivy-operator` |
+
+- k3s ships Traefik, `metrics-server` and `local-path-provisioner`. The catalog says how to detect them, so they aren't installed twice.
+- `logging-operator` must be 6.6.0 or newer. Older versions let anyone who can edit a `Flow` or `Output` run code in Fluentd ([CVE-2026-54680](https://github.com/kube-logging/logging-operator/security/advisories/GHSA-mjqf-28ph-426h)).
+- On-call scheduling and notification routing has no operator in v1. The slot is reserved for one open-source tool that does both.
+- `metallb` and `reloader` are out of scope for v1.
+
+## Layer 2: platform
+
+One chart with the resources shared by the whole cluster:
+
+- A `ClusterIssuer`.
+- `VMCluster`, `VMAgent`, `VMAlert`, `VMAlertmanager` and Grafana.
+- `Logging`, `ClusterFlow` and `ClusterOutput`, sending to `victoria-logs` or another backend.
+- The `tenant-editor` and `tenant-deployer` ClusterRoles, a `tenant-low` PriorityClass and the admin-only `ci-identities` namespace.
+- The optional domain ownership policy.
+
+## Layer 3: tenant
+
+One chart, installed once per tenant, for one or more namespaces. Each service is either central or dedicated:
+
+| Service | Central | Dedicated |
+|---|---|---|
+| Certificates | Platform `ClusterIssuer` | `Issuer` in each tenant namespace |
+| Metrics | Platform `VMAgent` and `VMCluster` | Own `VMAgent` and `VMCluster` |
+| Grafana | Platform Grafana | Own Grafana |
+| Alerting | Platform `VMAlert` and `VMAlertmanager` | Own `VMAlert` and `VMAlertmanager` |
+| Logs | Platform `ClusterFlow` | `Flow` and `Output` in each tenant namespace |
+
+Dedicated monitoring runs in `<tenant>-ops`, which exists only when needed. `Issuer`, `Flow` and `Output` work only in their own namespace, so they stay with the workloads. Tenants can therefore read the DNS token of a dedicated `Issuer`.
+
+### Isolation
+
+- **Network:** namespaces of one tenant share the `k8s-essentials.io/tenant` label and can reach each other. Traffic from other namespaces is denied, apart from ingress and monitoring.
+- **Egress:** any address outside the cluster is allowed. A `NetworkPolicy` can't tell the internet from other namespaces, so the cluster's pod CIDRs are excluded. More ranges, such as cloud metadata, can be blocked.
+- **Pods:** namespaces enforce the `baseline` Pod Security level and warn on `restricted`, so common charts still run.
+- **Quotas:** by default 4 CPU and 8 GiB requested, 8 CPU and 16 GiB limits, 50 pods and 50 GiB of storage. `NodePort` and `LoadBalancer` Services are blocked.
+- **Domains:** tenants may use only their own domains in `Ingress` and `Certificate` resources.
+- **Deletion:** namespaces survive `helm uninstall`, so a mistake can't delete a tenant's workloads.
+
+### Access
+
+- `tenant-editor` manages workloads, Services, Ingresses, Secrets, ServiceAccounts, disruption budgets and autoscalers. Scrape configs and `Certificate` resources can be switched on.
+- It can't manage DaemonSets, roles, bindings, quotas, limit ranges, network policies, alert rules, `Flow` or `Output`.
+- `tenant-deployer` is for pipelines and has no `exec` or `port-forward`.
 
 ## Credentials
 
-- **People** get a client certificate for `<email>-<random hash>`, valid for 365 days. The private key is shown once and never stored.
-- **Pipelines** get one ServiceAccount each, in a namespace tenants can't access. Its token doesn't expire.
-- **Revoking** a person removes their identity from every binding. Kubernetes still accepts the certificate until it expires, but it grants nothing beyond what every authenticated user has. For this reason nothing may be bound to the `tenants` group.
+- **People** get a client certificate for `<email>-<6 hex characters>`, such as `alice@example.com-8f2a9c`, valid for 365 days. The tenant file records the identity, role and expiry. The private key is shown once and never stored.
+- **Pipelines** get one ServiceAccount each in `ci-identities`, such as `team-alpha-gitlab-3d91e4`. Its token doesn't expire, so its age is shown.
+- **Rotating** creates an identity with a new hash and removes the old one, at once or after an overlap.
+- **Revoking** removes the identity from every binding. Kubernetes still accepts the certificate until it expires, but it grants nothing beyond what every authenticated user has. For this reason nothing may be bound to the `tenants` group.
+
+## Local UI
+
+The UI is a React app served by the same Go binary, with no database. It listens only on `127.0.0.1` and requires a session token, because it acts with your cluster credentials.
+
+- **Discovery:** operators come from `catalog/operators/`, starter templates from `examples/` and clusters from `clusters/`.
+- **Editing:** every config opens as a form or as YAML in Monaco, kept in sync. Form edits preserve comments.
+- **Applying:** a `helm diff` is shown for confirmation, then `helm upgrade --install` runs with live logs.
+- **Overview:** connection, releases, node health, quota use, failing pods and certificate expiry. Metric graphs stay in Grafana.
+- **Credentials:** issue, inspect, download, rotate and revoke access for people and pipelines.
+
+Schemas use JSON Schema draft-07. Two hints refine the form: `x-ui-group` and `x-ui-widget`. A field the form can't display is edited as YAML.
+
+## Cluster files
+
+Each directory in `clusters/` or `examples/` holds:
+
+| File | Contains |
+|---|---|
+| `cluster.yaml` | Kubeconfig context and pod CIDRs |
+| `operators.yaml` | Enabled operators and their values |
+| `platform.yaml` | Platform chart values |
+| `tenant-defaults.yaml` | Values shared by every tenant |
+| `tenants/<name>.yaml` | Values of one tenant |
+| `secrets.sops.yaml` | Encrypted Kubernetes Secrets |
