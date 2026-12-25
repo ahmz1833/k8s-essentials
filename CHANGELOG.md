@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/ahmz1833/k8s-essentials/compare/v0.1.0...v0.2.0) (2026-12-25)
+
+
+### Features
+
+* pull images and Grafana's plugin from mirrors ([#3](https://github.com/ahmz1833/k8s-essentials/issues/3)) ([38e2b54](https://github.com/ahmz1833/k8s-essentials/commit/38e2b54015a1ade76e4a22adcd7550541be8d640))
+
 ## 0.1.0 (2026-12-25)
 
 
