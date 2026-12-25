@@ -5,7 +5,7 @@
 
 Bootstrap a Kubernetes cluster with the operators, monitoring and logging it needs, then share it safely between teams. Everything is plain Helm, managed from the command line or a local web UI.
 
-> **Early development.** Everything works from the command line. The UI is still to come.
+![The operators page of the web UI](docs/ui.png)
 
 ## How it fits together
 
@@ -17,34 +17,57 @@ Bootstrap a Kubernetes cluster with the operators, monitoring and logging it nee
 
 A cluster used by one organization stops at the platform layer.
 
-## Install operators
+## Get started
 
-You need Go, `kubectl` 1.31 or newer, and Helm 4 with the [helm-diff](https://github.com/databus23/helm-diff#install) plugin. Encrypted secrets also need [sops](https://getsops.io).
+You need `kubectl` 1.31 or newer, and Helm 4 with the [helm-diff](https://github.com/databus23/helm-diff#install) plugin. Encrypted secrets also need [sops](https://getsops.io).
 
-1. Build the tool with `make build`.
-2. Describe your cluster. Git ignores everything in `clusters/`.
-
-   ```yaml
-   # clusters/my-cluster/cluster.yaml
-   context: my-kubeconfig-context
-   ```
-
-   ```yaml
-   # clusters/my-cluster/operators.yaml
-   cert-manager:
-     enabled: true
-   traefik:
-     enabled: true
-     values:
-       deployment: {replicas: 3}
-   ```
-
-3. Preview, then install:
+1. Download the tool for Linux or macOS from the [releases](https://github.com/ahmz1833/k8s-essentials/releases) and put it on your `PATH`:
 
    ```sh
-   bin/k8s-essentials diff my-cluster
-   bin/k8s-essentials apply my-cluster
+   curl -sL https://github.com/ahmz1833/k8s-essentials/releases/latest/download/k8s-essentials-linux-amd64.tar.gz | tar xz
    ```
+
+   To check that a download was built by this repository, run `gh attestation verify <file> --repo ahmz1833/k8s-essentials`.
+
+2. Pick a folder for your clusters, such as `clusters` in your own infrastructure repository. You never need to change or copy this one.
+
+3. Open the UI, add a cluster and switch on what you need:
+
+   ```sh
+   k8s-essentials ui --clusters clusters
+   ```
+
+Everything the UI does works from the command line too, for example in CI. The settings are plain files:
+
+```yaml
+# clusters/my-cluster/cluster.yaml
+context: my-kubeconfig-context
+version: 0.1.0
+```
+
+```yaml
+# clusters/my-cluster/operators.yaml
+cert-manager:
+  enabled: true
+traefik:
+  enabled: true
+  version: 43.4.0 # optional; the catalog pins a tested one
+  values:
+    deployment: {replicas: 3}
+```
+
+```sh
+k8s-essentials diff my-cluster
+k8s-essentials apply my-cluster
+```
+
+`--clusters` defaults to `clusters` in the current folder.
+
+### Versions
+
+Every component has a pinned version. `version` in `cluster.yaml` fixes the version of k8s-essentials that may change the cluster, and with it all defaults. To upgrade, change it, run `diff` with the new release, and review. A single operator can have its own `version`, as above.
+
+## Operators
 
 `apply` shows the changes and asks before touching the cluster. Add `--only traefik` to limit either command. Disabling an operator never uninstalls it; the tool prints the command to do so.
 
@@ -56,7 +79,9 @@ The tool also checks what depends on what. It installs in the right order, waits
 cert-manager: {enabled: false, external: true}
 ```
 
-### Platform
+To install a chart the catalog doesn't have, describe it in `clusters/catalog/<name>.yaml`, in the [format of the built-in ones](CONTRIBUTING.md#add-an-operator). A file with the name of a built-in operator replaces it.
+
+## Platform
 
 Add `clusters/my-cluster/platform.yaml` to install monitoring, logging and the shared security rules after the operators. An empty file uses the [defaults](charts/platform/values.yaml). The [examples](examples) show complete clusters.
 
@@ -65,13 +90,15 @@ certificates: {enabled: true}
 grafana: {host: grafana.example.com}
 ```
 
+Your own Grafana dashboards go in `clusters/my-cluster/dashboards/*.json`, and alert rules in `clusters/my-cluster/rules/*.yaml`, in the format of Prometheus rule files. Dashboards from grafana.com that read Prometheus data work unchanged. A tenant with dedicated monitoring has the same two folders under `tenants/<name>/`.
+
 Grafana's generated password is in the `grafana-admin` Secret:
 
 ```sh
 kubectl get secret grafana-admin -n k8s-essentials -o jsonpath='{.data.password}' | base64 -d
 ```
 
-### Tenants
+## Tenants
 
 Add one file per tenant. Its name is the tenant's name. The tool creates the namespaces, and refuses to take over one that already exists:
 
@@ -95,13 +122,13 @@ Settings for every tenant go in `tenant-defaults.yaml`. See the [defaults](chart
 
 Uninstalling a tenant removes its access but keeps its namespaces, workloads, network isolation and database. Delete the namespaces yourself when you no longer need the data.
 
-### Access
+## Access
 
 Give a person or a pipeline its own kubeconfig for a tenant:
 
 ```sh
-bin/k8s-essentials access add-user my-cluster alpha alice@example.com --role editor
-bin/k8s-essentials access add-pipeline my-cluster alpha gitlab
+k8s-essentials access add-user my-cluster alpha alice@example.com --role editor
+k8s-essentials access add-pipeline my-cluster alpha gitlab
 ```
 
 Each command records the new identity in the tenant's file, shows what changes in the cluster, and applies it after you confirm. Every identity ends in 6 random characters, such as `alice@example.com-8f2a9c`; the other commands need the full name:
@@ -117,16 +144,16 @@ Each command records the new identity in the tenant's file, shows what changes i
 - **Pipelines** get a token that works until you revoke it. To store it straight in a CI secret, add `--out -` to `access kubeconfig` and pipe the output.
 - If you reach the API through a tunnel or a local address, set the one others should use as `apiServer` in `cluster.yaml`.
 
-### Use Helm directly
+## Use Helm directly
 
-Everything the tool installs is an ordinary Helm release, and each command it prints can be run by hand. To install without the tool, for example from a pipeline, export the charts, values and a script that needs only `helm`, `kubectl` and, for secrets, `sops`:
+Everything the tool installs is an ordinary Helm release, and each command it prints can be run by hand. To install without the tool, export the charts, values and a script that needs only `helm`, `kubectl` and, for secrets, `sops`:
 
 ```sh
-bin/k8s-essentials export my-cluster my-export
+k8s-essentials export my-cluster my-export
 my-export/install.sh
 ```
 
-### DNS certificates
+## DNS certificates
 
 Wildcard certificates need a DNS solver. cert-manager supports [many providers](https://cert-manager.io/docs/configuration/acme/dns01/) itself; the catalog adds ArvanCloud and CDN.ir. Use one in `certificates.solvers` for the whole cluster, or in an `Issuer` that a tenant creates with its own API key:
 
@@ -148,7 +175,7 @@ spec:
               apiKeySecretRef: {name: arvancloud, key: api-key} # apiTokenSecretRef
 ```
 
-### Secrets
+## Secrets
 
 Passwords and API keys go in `clusters/my-cluster/secrets.sops.yaml` as ordinary Kubernetes Secrets, encrypted with [sops](https://getsops.io) and [age](https://github.com/FiloSottile/age).
 
@@ -186,16 +213,6 @@ Passwords and API keys go in `clusters/my-cluster/secrets.sops.yaml` as ordinary
    ```
 
 `apply` creates these Secrets before the operators that need them. It decrypts them in memory and never prints their values.
-
-## Roadmap
-
-- [x] Catalog format and validation
-- [x] Operator catalog with `diff` and `apply`
-- [x] Platform chart
-- [x] Tenant chart
-- [x] User and CI/CD credentials
-- [ ] Local web UI
-- [ ] First release
 
 ## Documentation
 

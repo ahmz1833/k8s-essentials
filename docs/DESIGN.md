@@ -1,11 +1,12 @@
 # Design
 
-This describes the design that v0.1.0 is being built to. The [roadmap](../README.md#roadmap) shows what exists.
+How k8s-essentials works and why. The [README](../README.md) shows how to use it.
 
 ## Principles
 
 - **Plain Helm.** Each operator, the platform and each tenant is its own release, so a change affects only what it names. The tool prints every `helm` command it runs, and `export` writes the same steps as a script.
 - **Schemas drive everything.** The same JSON Schema validates values in Helm and builds the form in the UI. Adding an operator or chart field needs no frontend change.
+- **Your settings stay yours.** The tool carries its catalog, charts and examples. Everything about a cluster lives in a repository of your choice, so using the tool never means changing it.
 - **Local only.** The tool uses your kubeconfig contexts and installs no controller of its own.
 - **Any conformant cluster.** Only standard Kubernetes APIs are used. The reference setups are vanilla Kubernetes with Calico and k3s with Flannel, both on Kubernetes 1.30 or newer.
 
@@ -172,17 +173,29 @@ The UI is a React app served by the same Go binary, with no database. It listens
 - **Overview:** connection, releases, node health, quota use, failing pods and certificate expiry. Metric graphs stay in Grafana.
 - **Credentials:** issue, inspect, download, rotate and revoke access for people and pipelines.
 
-Schemas use JSON Schema draft-07. Two hints refine the form: `x-ui-group` and `x-ui-widget`. A field the form can't display is edited as YAML.
+Schemas use JSON Schema draft-07. A field shows once it has a `title`, in the order it is written, and `x-ui-widget` picks a special input. A field the form can't display is edited as YAML.
+
+One change runs per cluster at a time, and files can't be saved while it does. A change nobody confirms within 15 minutes is dropped.
 
 ## Cluster files
 
-Each directory in `clusters/` or `examples/` holds:
+A folder given with `--clusters` holds one folder per cluster:
 
 | File | Contains |
 |---|---|
-| `cluster.yaml` | Kubeconfig context, public API address, pod CIDRs and default StorageClass |
-| `operators.yaml` | Enabled operators and their values |
+| `cluster.yaml` | Kubeconfig context, version of k8s-essentials, public API address, pod CIDRs and default StorageClass |
+| `operators.yaml` | Enabled operators, their versions and values |
 | `platform.yaml` | Platform chart values |
+| `dashboards/*.json`, `rules/*.yaml` | Your own Grafana dashboards and alert rules |
 | `tenant-defaults.yaml` | Values shared by every tenant |
 | `tenants/<name>.yaml` | Values of one tenant |
+| `tenants/<name>/dashboards`, `tenants/<name>/rules` | The same for a tenant with dedicated monitoring |
 | `secrets.sops.yaml` | Encrypted Kubernetes Secrets |
+
+A `catalog/` folder next to the clusters adds operators, or replaces built-in ones of the same name.
+
+### Versions
+
+- Nothing installed uses a floating version. The catalog pins every chart, and the platform images follow the operator versions unless `platform.yaml` or a tenant file pins them.
+- `version` in `cluster.yaml` pins the tool itself, and with it every default. Another version refuses to touch the cluster, so colleagues can't undo each other's upgrades.
+- `version` in `operators.yaml` moves one operator ahead or holds it back. `minVersion` in the catalog rules out versions with known security holes.
