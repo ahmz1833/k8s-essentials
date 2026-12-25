@@ -1,0 +1,19 @@
+name: prometheus-node-exporter
+title: Node exporter
+description: Reports CPU, memory, disk and network metrics of each node.
+category: metrics
+homepage: https://github.com/prometheus/node_exporter
+chart:
+  repository: https://prometheus-community.github.io/helm-charts
+  name: prometheus-node-exporter
+  version: 6.0.1
+namespace: node-exporter
+privileged: true
+schema:
+  type: object
+  properties:
+    extraArgs:
+      type: array
+      title: Extra arguments
+      items:
+        type: string

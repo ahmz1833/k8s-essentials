@@ -1,0 +1,49 @@
+name: victoria-logs
+title: VictoriaLogs
+description: Stores logs and makes them searchable.
+category: logging
+homepage: https://docs.victoriametrics.com/victorialogs/
+chart:
+  repository: https://victoriametrics.github.io/helm-charts
+  name: victoria-logs-single
+  version: 0.13.15
+namespace: victoria-logs
+values:
+  server:
+    fullnameOverride: victoria-logs
+    retentionPeriod: 14d
+    persistentVolume:
+      enabled: true
+      size: 20Gi
+schema:
+  type: object
+  properties:
+    server:
+      type: object
+      title: Storage
+      properties:
+        retentionPeriod:
+          type: string
+          title: Keep logs for
+          examples: [14d]
+          pattern: "^[0-9]+(h|d|w|y)?$"
+        retentionDiskSpaceUsage:
+          type: string
+          title: Delete the oldest logs above
+          description: Set this below the volume size so the disk never fills up.
+          examples: [18GiB]
+        persistentVolume:
+          type: object
+          title: Volume
+          properties:
+            enabled:
+              type: boolean
+              title: Keep logs on a volume
+            size:
+              type: string
+              title: Size
+            storageClassName:
+              type: string
+              title: StorageClass
+              description: Empty uses the cluster default.
+              x-ui-widget: storage-class

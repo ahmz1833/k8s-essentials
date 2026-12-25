@@ -1,0 +1,30 @@
+name: victoria-metrics-operator
+title: VictoriaMetrics operator
+description: Manages metrics storage, scraping and alerting.
+category: metrics
+homepage: https://docs.victoriametrics.com/operator/
+chart:
+  repository: https://victoriametrics.github.io/helm-charts
+  name: victoria-metrics-operator
+  version: 0.69.0
+namespace: victoria-metrics
+values:
+  crds:
+    # Keeps the CRDs, and every metric store with them, when the release is removed.
+    plain: true
+schema:
+  type: object
+  properties:
+    replicaCount:
+      type: integer
+      title: Replicas
+      minimum: 1
+      default: 1
+    operator:
+      type: object
+      title: Operator
+      properties:
+        disable_prometheus_converter:
+          type: boolean
+          title: Ignore Prometheus operator resources
+          description: By default ServiceMonitor, PodMonitor and PrometheusRule resources are converted.

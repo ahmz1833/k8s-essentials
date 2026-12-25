@@ -3,8 +3,8 @@ title: Longhorn
 description: Replicated block storage that keeps volumes available when a node fails.
 category: storage
 homepage: https://longhorn.io
+minKubernetes: "1.34"
 requirements:
-  - Kubernetes 1.34 or newer.
   - open-iscsi on every node.
   - An NFSv4.1 client on every node, for shared (RWX) volumes and NFS backups.
   - Three nodes with free disk space for the default of three replicas.

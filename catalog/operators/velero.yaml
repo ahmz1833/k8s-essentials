@@ -1,0 +1,76 @@
+name: velero
+title: Velero
+description: Backs up Kubernetes resources and volumes to S3.
+category: backup-security
+homepage: https://velero.io
+requirements:
+  - An S3-compatible bucket.
+  - A Secret in the velero namespace whose key cloud holds the bucket credentials.
+chart:
+  repository: https://vmware-tanzu.github.io/helm-charts
+  name: velero
+  version: 12.2.6
+namespace: velero
+privileged: true
+values:
+  credentials:
+    existingSecret: velero
+  snapshotsEnabled: false
+  deployNodeAgent: true
+  # The tool applies CRDs itself, for every chart.
+  upgradeCRDs: false
+schema:
+  type: object
+  properties:
+    credentials:
+      type: object
+      title: Credentials
+      properties:
+        existingSecret:
+          type: string
+          title: Secret
+          x-ui-widget: secret-name
+    configuration:
+      type: object
+      title: Configuration
+      properties:
+        backupStorageLocation:
+          type: array
+          title: Backup locations
+          items:
+            type: object
+            required: [name, provider, bucket]
+            properties:
+              name:
+                type: string
+                title: Name
+              provider:
+                type: string
+                title: Provider
+                examples: [aws]
+              bucket:
+                type: string
+                title: Bucket
+              default:
+                type: boolean
+                title: Default location
+              config:
+                type: object
+                title: Provider settings
+                description: S3-compatible stores usually need region, s3Url and s3ForcePathStyle.
+        defaultVolumesToFsBackup:
+          type: boolean
+          title: Back up volume contents by default
+    initContainers:
+      type: array
+      title: Provider plugins
+      description: S3 needs the velero/velero-plugin-for-aws image.
+      items:
+        type: object
+    schedules:
+      type: object
+      title: Schedules
+    deployNodeAgent:
+      type: boolean
+      title: Run the node agent
+      description: Needed to back up volume contents.

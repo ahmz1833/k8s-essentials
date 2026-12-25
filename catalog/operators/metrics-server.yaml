@@ -1,0 +1,29 @@
+name: metrics-server
+title: Metrics Server
+description: Provides the usage data behind kubectl top and autoscaling.
+category: core
+homepage: https://github.com/kubernetes-sigs/metrics-server
+chart:
+  repository: https://kubernetes-sigs.github.io/metrics-server
+  name: metrics-server
+  version: 3.14.0
+namespace: metrics-server
+preinstalled:
+  apiVersion: apps/v1
+  kind: Deployment
+  namespace: kube-system
+  name: metrics-server
+schema:
+  type: object
+  properties:
+    replicas:
+      type: integer
+      title: Replicas
+      minimum: 1
+      default: 1
+    args:
+      type: array
+      title: Extra arguments
+      description: Clusters whose kubelets use self-signed certificates need --kubelet-insecure-tls.
+      items:
+        type: string

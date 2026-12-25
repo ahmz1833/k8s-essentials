@@ -1,0 +1,57 @@
+name: external-dns
+title: ExternalDNS
+description: Creates DNS records for Ingresses and Services.
+category: networking
+homepage: https://kubernetes-sigs.github.io/external-dns/
+requirements:
+  - An API credential for your DNS provider, stored in a Secret.
+chart:
+  repository: https://kubernetes-sigs.github.io/external-dns
+  name: external-dns
+  version: 1.24.0
+namespace: external-dns
+values:
+  provider:
+    name: cloudflare
+  policy: upsert-only
+  sources: [ingress]
+schema:
+  type: object
+  required: [provider, policy]
+  properties:
+    provider:
+      type: object
+      title: DNS provider
+      required: [name]
+      properties:
+        name:
+          type: string
+          title: Name
+          description: A provider name from the ExternalDNS documentation.
+          examples: [cloudflare, aws, google]
+    env:
+      type: array
+      title: Environment variables
+      description: Reference your provider's credential with valueFrom.secretKeyRef.
+      items:
+        type: object
+    domainFilters:
+      type: array
+      title: Domains it may change
+      items:
+        type: string
+        examples: [example.com]
+    txtOwnerId:
+      type: string
+      title: Owner ID
+      description: Marks the records this cluster owns. Use a different value for each cluster that shares a domain.
+    policy:
+      type: string
+      title: Record policy
+      description: sync also deletes records that are no longer needed.
+      enum: [create-only, upsert-only, sync]
+    sources:
+      type: array
+      title: Watched resources
+      items:
+        type: string

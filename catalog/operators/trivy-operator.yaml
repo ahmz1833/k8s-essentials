@@ -1,0 +1,48 @@
+name: trivy-operator
+title: Trivy operator
+description: Scans images and configuration for security problems.
+category: backup-security
+homepage: https://aquasecurity.github.io/trivy-operator/
+chart:
+  repository: https://aquasecurity.github.io/helm-charts
+  name: trivy-operator
+  version: 0.39.0
+namespace: trivy-system
+privileged: true
+values:
+  operator:
+    # Upstream runs ten scans at once, which can starve a small cluster.
+    scanJobsConcurrentLimit: 3
+  trivy:
+    ignoreUnfixed: true
+schema:
+  type: object
+  properties:
+    operator:
+      type: object
+      title: Scans
+      properties:
+        scanJobsConcurrentLimit:
+          type: integer
+          title: Scans at the same time
+          minimum: 1
+        vulnerabilityScannerEnabled:
+          type: boolean
+          title: Scan images
+        configAuditScannerEnabled:
+          type: boolean
+          title: Check configuration
+        clusterComplianceEnabled:
+          type: boolean
+          title: Report compliance
+    trivy:
+      type: object
+      title: Results
+      properties:
+        ignoreUnfixed:
+          type: boolean
+          title: Hide vulnerabilities without a fix
+        severity:
+          type: string
+          title: Severities
+          examples: ["HIGH,CRITICAL"]

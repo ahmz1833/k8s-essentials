@@ -1,0 +1,23 @@
+name: kube-state-metrics
+title: kube-state-metrics
+description: Reports the state of Kubernetes objects as metrics.
+category: metrics
+homepage: https://github.com/kubernetes/kube-state-metrics
+chart:
+  repository: https://prometheus-community.github.io/helm-charts
+  name: kube-state-metrics
+  version: 9.2.0
+namespace: kube-state-metrics
+values:
+  metricLabelsAllowlist:
+    - namespaces=[k8s-essentials.io/tenant]
+schema:
+  type: object
+  properties:
+    metricLabelsAllowlist:
+      type: array
+      title: Object labels to include
+      description: The tenant label is needed to group metrics by tenant.
+      items:
+        type: string
+        examples: ["namespaces=[k8s-essentials.io/tenant]"]

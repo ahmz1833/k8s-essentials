@@ -1,0 +1,49 @@
+name: traefik
+title: Traefik
+description: Routes web traffic into the cluster.
+category: networking
+homepage: https://traefik.io/traefik/
+minKubernetes: "1.30"
+chart:
+  repository: https://traefik.github.io/charts
+  name: traefik
+  version: 43.4.0
+namespace: traefik
+preinstalled:
+  apiVersion: apps/v1
+  kind: Deployment
+  namespace: kube-system
+  name: traefik
+values:
+  deployment:
+    replicas: 2
+schema:
+  type: object
+  properties:
+    deployment:
+      type: object
+      title: Deployment
+      properties:
+        replicas:
+          type: integer
+          title: Replicas
+          minimum: 1
+    service:
+      type: object
+      title: Service
+      properties:
+        spec:
+          type: object
+          title: Service spec
+          properties:
+            type:
+              type: string
+              title: Type
+              enum: [LoadBalancer, NodePort, ClusterIP]
+    ingressClass:
+      type: object
+      title: Ingress class
+      properties:
+        isDefaultClass:
+          type: boolean
+          title: Use for Ingresses that name no class

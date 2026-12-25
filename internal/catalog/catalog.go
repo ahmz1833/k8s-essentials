@@ -13,19 +13,20 @@ import (
 )
 
 type Operator struct {
-	Name         string         `json:"name"`
-	Title        string         `json:"title"`
-	Description  string         `json:"description"`
-	Category     string         `json:"category"`
-	Homepage     string         `json:"homepage"`
-	Requirements []string       `json:"requirements,omitempty"`
-	Chart        Chart          `json:"chart"`
-	Namespace    string         `json:"namespace"`
-	Privileged   bool           `json:"privileged,omitempty"`
-	After        []string       `json:"after,omitempty"`
-	Preinstalled *ObjectRef     `json:"preinstalled,omitempty"`
-	Values       map[string]any `json:"values,omitempty"`
-	Schema       map[string]any `json:"schema"`
+	Name          string         `json:"name"`
+	Title         string         `json:"title"`
+	Description   string         `json:"description"`
+	Category      string         `json:"category"`
+	Homepage      string         `json:"homepage"`
+	MinKubernetes string         `json:"minKubernetes,omitempty"`
+	Requirements  []string       `json:"requirements,omitempty"`
+	Chart         Chart          `json:"chart"`
+	Namespace     string         `json:"namespace"`
+	Privileged    bool           `json:"privileged,omitempty"`
+	After         []string       `json:"after,omitempty"`
+	Preinstalled  *ObjectRef     `json:"preinstalled,omitempty"`
+	Values        map[string]any `json:"values,omitempty"`
+	Schema        map[string]any `json:"schema"`
 }
 
 type Chart struct {
@@ -91,18 +92,22 @@ func loadOperator(path string, format *schema.Schema) (Operator, error) {
 		return operator, fmt.Errorf("name is %q but the file name says %q", operator.Name, want)
 	}
 
-	settings, err := schema.Compile(operator.Name, operator.Schema)
-	if err != nil {
-		return operator, err
-	}
-	values := operator.Values
-	if values == nil {
-		values = map[string]any{}
-	}
-	if err := settings.Validate(values); err != nil {
+	if err := operator.Validate(); err != nil {
 		return operator, fmt.Errorf("default values: %w", err)
 	}
 	return operator, nil
+}
+
+// Validate checks the operator's values against its own schema.
+func (o Operator) Validate() error {
+	settings, err := schema.Compile(o.Name, o.Schema)
+	if err != nil {
+		return err
+	}
+	if o.Values == nil {
+		return settings.Validate(map[string]any{})
+	}
+	return settings.Validate(o.Values)
 }
 
 func installOrder(operators []Operator) ([]Operator, error) {

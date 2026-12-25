@@ -25,15 +25,21 @@
       "minLength": 1
     },
     "category": {
+      "description": "Groups operators in the UI. The storage group is installed first, because others may need volumes.",
       "enum": ["networking", "tls-secrets", "metrics", "logging", "storage", "databases", "core", "backup-security"]
     },
     "homepage": {
       "type": "string",
       "pattern": "^https://"
     },
+    "minKubernetes": {
+      "type": "string",
+      "description": "Oldest supported Kubernetes version. The tool refuses to install on anything older.",
+      "pattern": "^1\\.[0-9]+$"
+    },
     "requirements": {
       "type": "array",
-      "description": "What the cluster needs, or the reader must know, before installing.",
+      "description": "What the reader must prepare or know before installing, when the tool can't check it.",
       "items": {
         "type": "string",
         "minLength": 1
