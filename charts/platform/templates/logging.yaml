@@ -1,0 +1,79 @@
+{{- if .Values.logging.enabled }}
+apiVersion: logging.banzaicloud.io/v1beta1
+kind: Logging
+metadata:
+  name: central
+spec:
+  controlNamespace: {{ .Release.Namespace }}
+  # One broken tenant flow must not stop everyone's logs.
+  skipInvalidResources: true
+  fluentd:
+    scaling:
+      replicas: {{ .Values.logging.fluentd.replicas }}
+    bufferStorageVolume:
+      pvc:
+        spec:
+          accessModes: [ReadWriteOnce]
+          {{- with .Values.logging.fluentd.buffer.storageClassName }}
+          storageClassName: {{ . }}
+          {{- end }}
+          resources:
+            requests:
+              storage: {{ .Values.logging.fluentd.buffer.size }}
+---
+apiVersion: logging.banzaicloud.io/v1beta1
+kind: FluentbitAgent
+metadata:
+  name: central
+spec:
+  inputTail:
+    storage.type: filesystem
+  # Bounds what a node keeps on its own disk while Fluentd is unreachable.
+  forwardOptions:
+    storage.total_limit_size: 2G
+  filterKubernetes:
+    namespace_labels: "On"
+  tolerations:
+    - operator: Exists
+---
+apiVersion: logging.banzaicloud.io/v1beta1
+kind: ClusterFlow
+metadata:
+  name: central
+  namespace: {{ .Release.Namespace }}
+spec:
+  match:
+    # Fluentd's own errors would otherwise feed back into it.
+    - exclude:
+        labels: {app.kubernetes.io/name: fluentd}
+    - exclude:
+        namespace_labels: {k8s-essentials.io/logging: dedicated}
+    - select: {}
+  globalOutputRefs: [central]
+---
+apiVersion: logging.banzaicloud.io/v1beta1
+kind: ClusterOutput
+metadata:
+  name: central
+  namespace: {{ .Release.Namespace }}
+spec:
+  {{- if .Values.logging.output }}
+  {{- toYaml .Values.logging.output | nindent 2 }}
+  {{- else }}
+  http:
+    endpoint: {{ .Values.logging.victoriaLogsUrl }}/insert/jsonline
+    content_type: application/x-ndjson
+    headers:
+      VL-Msg-Field: message,log
+      VL-Time-Field: time
+      VL-Stream-Fields: kubernetes.namespace_name,kubernetes.pod_name,kubernetes.container_name
+    format: {type: json}
+    buffer:
+      type: file
+      flush_mode: interval
+      flush_interval: 5s
+      retry_forever: true
+      overflow_action: drop_oldest_chunk
+      total_limit_size: 8GB
+  {{- end }}
+{{- end }}

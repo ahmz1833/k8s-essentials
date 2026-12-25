@@ -1,0 +1,28 @@
+{{- if .Values.tenancy.enabled }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenant-services
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - {key: k8s-essentials.io/tenant, operator: Exists}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        resources: [services]
+        operations: [CREATE, UPDATE]
+  validations:
+    - expression: object.spec.?externalIPs.orValue([]).size() == 0
+      message: externalIPs could capture traffic meant for other services
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenant-services
+spec:
+  policyName: tenant-services
+  validationActions: [Deny]
+{{- end }}

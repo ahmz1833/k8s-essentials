@@ -1,0 +1,6 @@
+apiVersion: v2
+name: platform
+description: Services and security rules shared by a whole cluster
+type: application
+version: 0.1.0
+kubeVersion: ">=1.30.0-0"

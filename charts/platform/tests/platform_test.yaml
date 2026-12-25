@@ -1,0 +1,89 @@
+suite: platform
+release: {name: platform, namespace: k8s-essentials}
+tests:
+  - it: writes metrics with the vmselect and vminsert of the central VMCluster
+    template: templates/metrics-agent.yaml
+    asserts:
+      - equal: {path: "spec.remoteWrite[0].url", value: "http://vminsert-central.k8s-essentials.svc:8480/insert/0/prometheus/api/v1/write"}
+      - equal: {path: spec.ignoreNamespaceSelectors, value: true}
+      - equal: {path: spec.enforcedNamespaceLabel, value: namespace}
+
+  - it: leaves the StorageClass to the cluster unless one is set
+    template: templates/metrics-storage.yaml
+    asserts:
+      - notExists: {path: spec.vmstorage.storage.volumeClaimTemplate.spec.storageClassName}
+  - it: uses the StorageClass that is set
+    template: templates/metrics-storage.yaml
+    set: {metrics.storage.storageClassName: local-path}
+    asserts:
+      - equal: {path: spec.vmstorage.storage.volumeClaimTemplate.spec.storageClassName, value: local-path}
+
+  - it: installs nothing for tenants in a cluster with one organization
+    set: {tenancy.enabled: false}
+    templates: [templates/tenant-roles.yaml, templates/domain-policy.yaml, templates/service-policy.yaml, templates/priority-policy.yaml, templates/annotation-policy.yaml]
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: never lets tenants edit what isolates them
+    template: templates/tenant-roles.yaml
+    documentSelector: {path: metadata.name, value: tenant-editor}
+    asserts:
+      - notEqual: {path: "rules[*].apiGroups[*]", value: rbac.authorization.k8s.io}
+      - contains:
+          path: rules
+          content: {apiGroups: [networking.k8s.io], resources: [networkpolicies], verbs: [get, list, watch]}
+      - contains:
+          path: rules
+          content: {apiGroups: ["", discovery.k8s.io], resources: [endpoints, endpointslices], verbs: [get, list, watch]}
+  - it: gives pipelines no way into running pods
+    template: templates/tenant-roles.yaml
+    documentSelector: {path: metadata.name, value: tenant-deployer}
+    asserts:
+      - notEqual: {path: "rules[*].resources[*]", value: pods/exec}
+      - notEqual: {path: "rules[*].resources[*]", value: pods/portforward}
+
+  - it: rebuilds lost database copies and keeps one copy per instance
+    template: templates/juicefs-database.yaml
+    set: {juicefsDatabase.enabled: true}
+    asserts:
+      - equal: {path: spec.nodeMaintenanceWindow, value: {inProgress: true, reusePVC: false}}
+      - equal: {path: spec.storage.storageClass, value: longhorn-local}
+      - equal: {path: spec.postgresql.synchronous.number, value: 1}
+  - it: does not wait for a standby that can't exist
+    template: templates/juicefs-database.yaml
+    set: {juicefsDatabase.enabled: true, juicefsDatabase.instances: 1}
+    asserts:
+      - notExists: {path: spec.postgresql}
+      - equal: {path: spec.nodeMaintenanceWindow.reusePVC, value: true}
+
+  - it: replaces VictoriaLogs with another log destination
+    template: templates/logging.yaml
+    documentSelector: {path: kind, value: ClusterOutput}
+    set: {logging.output: {loki: {url: "http://loki"}}}
+    asserts:
+      - equal: {path: spec, value: {loki: {url: "http://loki"}}}
+
+  - it: rejects an invalid contact email
+    set: {certificates: {enabled: true, email: nobody}}
+    asserts:
+      - failedTemplate: {errorPattern: "/certificates/email"}
+
+  - it: rejects more metric copies than storage pods
+    template: templates/metrics-storage.yaml
+    set: {metrics.storage.replicas: 1}
+    asserts:
+      - failedTemplate: {errorMessage: metrics.storage.replicas must be at least metrics.replicationFactor}
+
+  - it: allows only its own namespace when no other is listed
+    template: templates/network-policy.yaml
+    set: {networkPolicy.allowedNamespaces: []}
+    asserts:
+      - equal: {path: "spec.ingress[0].from", value: [{podSelector: {}}]}
+
+  - it: does not point Grafana at VictoriaLogs when logs go elsewhere
+    template: templates/grafana.yaml
+    documentSelector: {path: metadata.name, value: grafana, matchMany: true}
+    set: {logging.output: {loki: {url: "http://loki"}}}
+    asserts:
+      - notMatchRegex: {path: "data['datasources.yaml']", pattern: victoriametrics-logs-datasource}
+        documentIndex: 0

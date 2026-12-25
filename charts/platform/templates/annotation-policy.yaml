@@ -1,0 +1,37 @@
+{{- if .Values.tenancy.enabled }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenant-annotations
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - {key: k8s-essentials.io/tenant, operator: Exists}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        resources: [services, secrets, configmaps]
+        operations: [CREATE, UPDATE]
+      - apiGroups: [networking.k8s.io]
+        apiVersions: ["*"]
+        resources: [ingresses]
+        operations: [CREATE, UPDATE]
+  validations:
+    - expression: >-
+        object.metadata.?annotations.orValue({}).all(key,
+        !(key.startsWith('external-dns.') && (key.endsWith('/hostname') || key.endsWith('/internal-hostname'))))
+      message: ExternalDNS host annotations could create records for domains of other tenants
+    - expression: >-
+        object.metadata.?annotations.orValue({}).all(key, !key.startsWith('reflector.v1.k8s.emberstack.com/reflection-'))
+      message: Reflector annotations could copy objects into other namespaces
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenant-annotations
+spec:
+  policyName: tenant-annotations
+  validationActions: [Deny]
+{{- end }}

@@ -1,0 +1,28 @@
+{{- if .Values.tenancy.enabled }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenant-priority
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - {key: k8s-essentials.io/tenant, operator: Exists}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        resources: [pods]
+        operations: [CREATE]
+  validations:
+    - expression: object.spec.?priority.orValue(0) <= 0
+      message: tenant pods may not evict others; use the priority class tenant-low or none
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenant-priority
+spec:
+  policyName: tenant-priority
+  validationActions: [Deny]
+{{- end }}

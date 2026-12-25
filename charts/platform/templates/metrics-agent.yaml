@@ -1,0 +1,28 @@
+{{- if .Values.metrics.enabled }}
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMAgent
+metadata:
+  name: central
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicaCount: 1
+  scrapeInterval: 30s
+  selectAllByDefault: true
+  serviceScrapeNamespaceSelector: &namespaces
+    matchExpressions:
+      - {key: k8s-essentials.io/monitoring, operator: NotIn, values: [dedicated]}
+  podScrapeNamespaceSelector: *namespaces
+  probeNamespaceSelector: *namespaces
+  staticScrapeNamespaceSelector: *namespaces
+  scrapeConfigNamespaceSelector: *namespaces
+  # Tenants write scrape configs too: these keep them to their own pods and labels.
+  ignoreNamespaceSelectors: true
+  enforcedNamespaceLabel: namespace
+  overrideHonorLabels: true
+  arbitraryFSAccessThroughSMs:
+    deny: true
+  inlineScrapeConfig: |
+    {{- .Files.Get "files/scrape.yaml" | nindent 4 }}
+  remoteWrite:
+    - url: http://vminsert-central.{{ .Release.Namespace }}.svc:8480/insert/0/prometheus/api/v1/write
+{{- end }}

@@ -1,0 +1,64 @@
+{{- if and .Values.tenancy.enabled .Values.tenancy.domainPolicy }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenant-domains
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - {key: k8s-essentials.io/tenant, operator: Exists}
+    resourceRules:
+      - apiGroups: [networking.k8s.io]
+        apiVersions: ["*"]
+        resources: [ingresses]
+        operations: [CREATE, UPDATE]
+      - apiGroups: [cert-manager.io]
+        apiVersions: ["*"]
+        resources: [certificates]
+        operations: [CREATE, UPDATE]
+  variables:
+    - name: domains
+      expression: >-
+        namespaceObject.metadata.?annotations['k8s-essentials.io/domains'].orValue('').split(',').filter(domain, domain != '')
+    - name: ruleHosts
+      expression: >-
+        object.kind == 'Ingress' ? object.spec.?rules.orValue([]).map(rule, rule.?host.orValue('')) : []
+    - name: tls
+      expression: >-
+        object.kind == 'Ingress' ? object.spec.?tls.orValue([]) : []
+    - name: certificateHosts
+      expression: >-
+        object.kind == 'Certificate'
+        ? object.spec.?dnsNames.orValue([]) + (has(object.spec.commonName) ? [object.spec.commonName] : [])
+        : []
+  validations:
+    - expression: >-
+        variables.ruleHosts.all(host, variables.domains.exists(domain, host == domain || host.endsWith('.' + domain)))
+      messageExpression: >-
+        'every rule needs a host in one of the domains of this tenant: ' + variables.domains.join(', ')
+    - expression: >-
+        variables.tls.all(entry, entry.?hosts.orValue([]).all(host,
+        variables.domains.exists(domain, host == domain || host.endsWith('.' + domain))))
+      messageExpression: >-
+        'TLS hosts must be in one of the domains of this tenant: ' + variables.domains.join(', ')
+    - expression: >-
+        variables.certificateHosts.all(host, variables.domains.exists(domain, host == domain || host.endsWith('.' + domain)))
+      messageExpression: >-
+        'certificate names must be in one of the domains of this tenant: ' + variables.domains.join(', ')
+    - expression: object.kind != 'Ingress' || !has(object.spec.defaultBackend)
+      message: a default backend would receive traffic for the domains of other tenants
+    - expression: >-
+        object.kind != 'Certificate' || !(has(object.spec.ipAddresses) || has(object.spec.uris)
+        || has(object.spec.emailAddresses) || has(object.spec.otherNames) || has(object.spec.literalSubject))
+      message: certificates may only name DNS hosts
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenant-domains
+spec:
+  policyName: tenant-domains
+  validationActions: [Deny]
+{{- end }}

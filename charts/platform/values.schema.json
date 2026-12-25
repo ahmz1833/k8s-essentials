@@ -1,0 +1,340 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Platform",
+  "description": "Services and security rules shared by the whole cluster.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "global": {
+      "type": "object"
+    },
+    "certificates": {
+      "type": "object",
+      "title": "Certificates",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Issue certificates with Let's Encrypt",
+          "description": "Needs cert-manager."
+        },
+        "name": {
+          "type": "string",
+          "title": "Issuer name",
+          "minLength": 1
+        },
+        "email": {
+          "type": "string",
+          "title": "Account email",
+          "description": "Optional contact for the certificate authority. Let's Encrypt sends no expiry notices.",
+          "pattern": "^$|^[^@\\s]+@[^@\\s]+$"
+        },
+        "server": {
+          "type": "string",
+          "title": "ACME server",
+          "description": "Use Let's Encrypt's staging server while testing, because the production one limits failed attempts.",
+          "pattern": "^https://"
+        },
+        "solvers": {
+          "type": "array",
+          "title": "Domain checks",
+          "description": "cert-manager ACME solvers. Wildcard certificates need a dns01 solver.",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "solvers": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "title": "Metrics",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Collect and store metrics",
+          "description": "Needs the VictoriaMetrics operator."
+        },
+        "retentionPeriod": {
+          "type": "string",
+          "title": "Keep metrics for",
+          "pattern": "^[0-9]+(h|d|w|y)$",
+          "examples": [
+            "30d"
+          ]
+        },
+        "replicationFactor": {
+          "type": "integer",
+          "title": "Copies of each sample",
+          "description": "Two or more keep metrics available when a storage pod is lost, even on local-path.",
+          "minimum": 1
+        },
+        "storage": {
+          "type": "object",
+          "title": "Storage",
+          "additionalProperties": false,
+          "properties": {
+            "replicas": {
+              "type": "integer",
+              "title": "Storage pods",
+              "description": "At least as many as the copies of each sample.",
+              "minimum": 1
+            },
+            "size": {
+              "type": "string",
+              "title": "Volume size",
+              "pattern": "^[0-9]+(\\.[0-9]+)?(Mi|Gi|Ti)$"
+            },
+            "storageClassName": {
+              "type": "string",
+              "title": "StorageClass",
+              "description": "Empty uses the cluster default.",
+              "x-ui-widget": "storage-class"
+            }
+          }
+        }
+      }
+    },
+    "alerting": {
+      "type": "object",
+      "title": "Alerting",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Evaluate alert rules"
+        },
+        "defaultRules": {
+          "type": "boolean",
+          "title": "Include the default rules",
+          "description": "Covers nodes, crashing pods, full volumes, expiring certificates and missing metrics."
+        },
+        "replicas": {
+          "type": "integer",
+          "title": "Alertmanager replicas",
+          "minimum": 1
+        },
+        "configSecret": {
+          "type": "string",
+          "title": "Alertmanager configuration",
+          "description": "Name of a Secret in the k8s-essentials namespace whose key alertmanager.yaml holds the routes and receivers. Without it, alerts are shown but sent nowhere.",
+          "x-ui-widget": "secret-name"
+        }
+      }
+    },
+    "grafana": {
+      "type": "object",
+      "title": "Grafana",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Run Grafana"
+        },
+        "image": {
+          "type": "string",
+          "title": "Image",
+          "minLength": 1
+        },
+        "host": {
+          "type": "string",
+          "title": "Host name",
+          "description": "Leave empty to reach Grafana only with kubectl port-forward.",
+          "examples": [
+            "grafana.example.com"
+          ]
+        },
+        "ingressClassName": {
+          "type": "string",
+          "title": "Ingress class"
+        },
+        "adminSecret": {
+          "type": "string",
+          "title": "Admin login",
+          "description": "Name of a Secret in the k8s-essentials namespace with the keys username and password. Empty generates one named grafana-admin.",
+          "x-ui-widget": "secret-name"
+        },
+        "storage": {
+          "type": "object",
+          "title": "Storage",
+          "additionalProperties": false,
+          "properties": {
+            "size": {
+              "type": "string",
+              "title": "Volume size",
+              "pattern": "^[0-9]+(\\.[0-9]+)?(Mi|Gi|Ti)$"
+            },
+            "storageClassName": {
+              "type": "string",
+              "title": "StorageClass",
+              "description": "Empty uses the cluster default.",
+              "x-ui-widget": "storage-class"
+            }
+          }
+        }
+      }
+    },
+    "logging": {
+      "type": "object",
+      "title": "Logging",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Collect container logs",
+          "description": "Needs the logging operator."
+        },
+        "fluentd": {
+          "type": "object",
+          "title": "Fluentd",
+          "additionalProperties": false,
+          "properties": {
+            "replicas": {
+              "type": "integer",
+              "title": "Replicas",
+              "minimum": 1
+            },
+            "buffer": {
+              "type": "object",
+              "title": "Buffer",
+              "description": "Keeps logs while the log store is unavailable.",
+              "additionalProperties": false,
+              "properties": {
+                "size": {
+                  "type": "string",
+                  "title": "Volume size",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?(Mi|Gi|Ti)$"
+                },
+                "storageClassName": {
+                  "type": "string",
+                  "title": "StorageClass",
+                  "description": "Empty uses the cluster default.",
+                  "x-ui-widget": "storage-class"
+                }
+              }
+            }
+          }
+        },
+        "victoriaLogsUrl": {
+          "type": "string",
+          "title": "VictoriaLogs address",
+          "pattern": "^https?://"
+        },
+        "output": {
+          "type": "object",
+          "title": "Other destination",
+          "description": "A ClusterOutput spec that replaces VictoriaLogs."
+        }
+      }
+    },
+    "tenancy": {
+      "type": "object",
+      "title": "Tenancy",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Prepare the cluster for tenants",
+          "description": "Installs shared roles and policies. Turn it off for a cluster with one organization."
+        },
+        "scrapeConfigs": {
+          "type": "boolean",
+          "title": "Tenants can configure metric collection"
+        },
+        "certificates": {
+          "type": "boolean",
+          "title": "Tenants can request certificates"
+        },
+        "postgres": {
+          "type": "boolean",
+          "title": "Tenants can manage their PostgreSQL databases"
+        },
+        "domainPolicy": {
+          "type": "boolean",
+          "title": "Restrict tenants to their own domains",
+          "description": "Checks Ingress and Certificate resources."
+        }
+      }
+    },
+    "longhornLocal": {
+      "type": "object",
+      "title": "Longhorn single-copy volumes",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Create the longhorn-local StorageClass",
+          "description": "For databases that replicate themselves. Needs Longhorn."
+        }
+      }
+    },
+    "juicefsDatabase": {
+      "type": "object",
+      "title": "JuiceFS metadata database",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Run PostgreSQL for JuiceFS",
+          "description": "Needs CloudNativePG."
+        },
+        "instances": {
+          "type": "integer",
+          "title": "Instances",
+          "description": "Three survive the loss of a node.",
+          "minimum": 1
+        },
+        "size": {
+          "type": "string",
+          "title": "Volume size",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(Mi|Gi|Ti)$"
+        },
+        "storageClassName": {
+          "type": "string",
+          "title": "StorageClass",
+          "description": "Empty uses the cluster default.",
+          "x-ui-widget": "storage-class"
+        },
+        "credentialsSecret": {
+          "type": "string",
+          "title": "Database login",
+          "description": "Name of a kubernetes.io/basic-auth Secret in the k8s-essentials namespace with the username juicefs.",
+          "x-ui-widget": "secret-name"
+        }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "title": "Network",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Block other namespaces from platform services"
+        },
+        "allowedNamespaces": {
+          "type": "array",
+          "title": "Namespaces that may connect",
+          "description": "Include your ingress controller and the operators.",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

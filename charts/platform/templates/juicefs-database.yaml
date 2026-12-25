@@ -1,0 +1,35 @@
+{{- if .Values.juicefsDatabase.enabled }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: juicefs
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  instances: {{ .Values.juicefsDatabase.instances }}
+  storage:
+    size: {{ .Values.juicefsDatabase.size }}
+    {{- with .Values.juicefsDatabase.storageClassName }}
+    storageClass: {{ . }}
+    {{- end }}
+  affinity:
+    podAntiAffinityType: required
+  # By default a lost volume is waited for forever; this clones a new copy on another node.
+  # A single instance has nothing to clone, so it keeps its volume.
+  nodeMaintenanceWindow:
+    inProgress: true
+    reusePVC: {{ lt (int .Values.juicefsDatabase.instances) 2 }}
+  {{- if gt (int .Values.juicefsDatabase.instances) 1 }}
+  postgresql:
+    synchronous:
+      method: any
+      number: 1
+  {{- end }}
+  bootstrap:
+    initdb:
+      database: juicefs
+      owner: juicefs
+      secret:
+        name: {{ .Values.juicefsDatabase.credentialsSecret }}
+{{- end }}

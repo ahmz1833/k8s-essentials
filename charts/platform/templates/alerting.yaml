@@ -1,0 +1,48 @@
+{{- if and .Values.metrics.enabled .Values.alerting.enabled }}
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMAlertmanager
+metadata:
+  name: central
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicaCount: {{ .Values.alerting.replicas }}
+  {{- with .Values.alerting.configSecret }}
+  configSecret: {{ . }}
+  {{- else }}
+  configRawYaml: |
+    route: {receiver: none}
+    receivers: [{name: none}]
+  {{- end }}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMAlert
+metadata:
+  name: central
+  namespace: {{ .Release.Namespace }}
+spec:
+  evaluationInterval: 30s
+  selectAllByDefault: true
+  # Tenant rules could read every tenant's metrics from here.
+  ruleNamespaceSelector:
+    matchExpressions:
+      - {key: k8s-essentials.io/tenant, operator: DoesNotExist}
+  datasource:
+    url: http://vmselect-central.{{ .Release.Namespace }}.svc:8481/select/0/prometheus
+  remoteRead:
+    url: http://vmselect-central.{{ .Release.Namespace }}.svc:8481/select/0/prometheus
+  remoteWrite:
+    url: http://vminsert-central.{{ .Release.Namespace }}.svc:8480/insert/0/prometheus
+  notifiers:
+    - selector:
+        namespaceSelector: {matchNames: [{{ .Release.Namespace }}]}
+{{- if .Values.alerting.defaultRules }}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: platform-defaults
+  namespace: {{ .Release.Namespace }}
+spec:
+  {{- .Files.Get "files/rules.yaml" | nindent 2 }}
+{{- end }}
+{{- end }}

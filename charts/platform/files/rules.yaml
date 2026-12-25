@@ -1,0 +1,70 @@
+groups:
+  - name: nodes
+    rules:
+      - alert: NodeNotReady
+        expr: kube_node_status_condition{condition="Ready",status="true"} == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: Node {{ $labels.node }} is not ready
+      - alert: NodeDiskFillingUp
+        expr: |
+          node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|ramfs|squashfs"} / node_filesystem_size_bytes < 0.1
+            and node_filesystem_readonly == 0
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: Less than 10% free on {{ $labels.mountpoint }} of {{ $labels.node }}
+      - alert: NodeMemoryLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.05
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: Less than 5% memory available on {{ $labels.node }}
+  - name: workloads
+    rules:
+      - alert: PodCrashLooping
+        expr: max_over_time(kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"}[5m]) == 1
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.pod }} keeps crashing"
+      - alert: PodNotRunning
+        expr: sum by (namespace, pod) (kube_pod_status_phase{phase=~"Pending|Unknown"}) > 0
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.pod }} has not started for 15 minutes"
+      - alert: VolumeFillingUp
+        expr: kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes < 0.1
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: Less than 10% free on volume {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }}
+  - name: platform
+    rules:
+      - alert: TargetDown
+        expr: up == 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: Metrics of {{ $labels.job }} at {{ $labels.instance }} can't be collected
+      - alert: CertificateExpiringSoon
+        # Certificates that were never issued report 0; CertificateNotReady covers them.
+        expr: (certmanager_certificate_expiration_timestamp_seconds > 0) - time() < 14 * 86400
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: Certificate {{ $labels.exported_namespace }}/{{ $labels.name }} expires within 14 days
+      - alert: CertificateNotReady
+        expr: certmanager_certificate_ready_status{condition="True"} == 0
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: Certificate {{ $labels.exported_namespace }}/{{ $labels.name }} can't be issued or renewed
+      - alert: MetricsStorageReadOnly
+        expr: vm_storage_is_read_only == 1
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.pod }} is out of disk space and rejects new metrics"

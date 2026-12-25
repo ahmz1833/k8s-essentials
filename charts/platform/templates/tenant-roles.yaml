@@ -1,0 +1,125 @@
+{{- if .Values.tenancy.enabled }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tenant-editor
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/ephemeralcontainers, services, configmaps, secrets, persistentvolumeclaims, serviceaccounts, replicationcontrollers]
+    verbs: &manage [get, list, watch, create, update, patch, delete, deletecollection]
+  - apiGroups: [""]
+    resources: [pods/exec, pods/attach, pods/portforward, pods/eviction, serviceaccounts/token]
+    verbs: [get, create]
+  - apiGroups: ["", events.k8s.io]
+    resources: [events, pods/log, pods/status, resourcequotas, limitranges]
+    verbs: [get, list, watch]
+  # Editing endpoints would let a tenant send its ingress traffic to another tenant's pods.
+  - apiGroups: ["", discovery.k8s.io]
+    resources: [endpoints, endpointslices]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, deployments/scale, statefulsets, statefulsets/scale, replicasets, replicasets/scale]
+    verbs: *manage
+  - apiGroups: [apps]
+    resources: [daemonsets, controllerrevisions]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: *manage
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: *manage
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: *manage
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: *manage
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, watch]
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods]
+    verbs: [get, list]
+  {{- if .Values.tenancy.scrapeConfigs }}
+  - apiGroups: [operator.victoriametrics.com]
+    resources: [vmservicescrapes, vmpodscrapes]
+    verbs: *manage
+  - apiGroups: [monitoring.coreos.com]
+    resources: [servicemonitors, podmonitors]
+    verbs: *manage
+  {{- end }}
+  {{- if .Values.tenancy.certificates }}
+  - apiGroups: [cert-manager.io]
+    resources: [certificates, issuers]
+    verbs: *manage
+  - apiGroups: [cert-manager.io, acme.cert-manager.io]
+    resources: [certificaterequests, orders, challenges]
+    verbs: [get, list, watch]
+  {{- end }}
+  {{- if .Values.tenancy.postgres }}
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [databases, databaseroles, poolers, backups, scheduledbackups]
+    verbs: *manage
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    verbs: [get, list, watch]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tenant-deployer
+rules:
+  - apiGroups: [""]
+    resources: [services, configmaps, secrets, persistentvolumeclaims, serviceaccounts]
+    verbs: &deploy [get, list, watch, create, update, patch, delete]
+  - apiGroups: ["", events.k8s.io]
+    resources: [pods, pods/log, events]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets]
+    verbs: *deploy
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: *deploy
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: *deploy
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: *deploy
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: *deploy
+  {{- if .Values.tenancy.scrapeConfigs }}
+  - apiGroups: [operator.victoriametrics.com]
+    resources: [vmservicescrapes, vmpodscrapes]
+    verbs: *deploy
+  - apiGroups: [monitoring.coreos.com]
+    resources: [servicemonitors, podmonitors]
+    verbs: *deploy
+  {{- end }}
+  {{- if .Values.tenancy.certificates }}
+  - apiGroups: [cert-manager.io]
+    resources: [certificates, issuers]
+    verbs: *deploy
+  {{- end }}
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: tenant-low
+description: Tenant workloads give way to platform services when nodes are full.
+value: -100
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ci-identities
+  annotations:
+    helm.sh/resource-policy: keep
+{{- end }}

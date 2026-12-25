@@ -1,0 +1,32 @@
+{{- if .Values.metrics.enabled }}
+{{- if lt (int .Values.metrics.storage.replicas) (int .Values.metrics.replicationFactor) }}
+{{- fail "metrics.storage.replicas must be at least metrics.replicationFactor" }}
+{{- end }}
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMCluster
+metadata:
+  name: central
+  namespace: {{ .Release.Namespace }}
+spec:
+  retentionPeriod: {{ .Values.metrics.retentionPeriod }}
+  replicationFactor: {{ .Values.metrics.replicationFactor }}
+  vmstorage:
+    replicaCount: {{ .Values.metrics.storage.replicas }}
+    storageDataPath: /storage
+    storage:
+      volumeClaimTemplate:
+        spec:
+          {{- with .Values.metrics.storage.storageClassName }}
+          storageClassName: {{ . }}
+          {{- end }}
+          resources:
+            requests:
+              storage: {{ .Values.metrics.storage.size }}
+  vmselect:
+    replicaCount: 2
+    extraArgs:
+      # Each sample is stored more than once; this keeps duplicates out of query results.
+      dedup.minScrapeInterval: 1ms
+  vminsert:
+    replicaCount: 2
+{{- end }}

@@ -1,0 +1,71 @@
+certificates:
+  enabled: false
+  name: letsencrypt
+  email: ""
+  server: https://acme-v02.api.letsencrypt.org/directory
+  solvers:
+    - http01:
+        ingress:
+          ingressClassName: traefik
+
+metrics:
+  enabled: true
+  retentionPeriod: 30d
+  replicationFactor: 2
+  storage:
+    replicas: 2
+    size: 20Gi
+    storageClassName: ""
+
+alerting:
+  enabled: true
+  defaultRules: true
+  replicas: 2
+  configSecret: ""
+
+grafana:
+  enabled: true
+  image: docker.io/grafana/grafana:13.4.1
+  host: ""
+  ingressClassName: traefik
+  adminSecret: ""
+  storage:
+    size: 2Gi
+    storageClassName: ""
+
+logging:
+  enabled: true
+  fluentd:
+    replicas: 1
+    buffer:
+      size: 10Gi
+      storageClassName: ""
+  victoriaLogsUrl: http://victoria-logs.victoria-logs.svc:9428
+  output: {}
+
+tenancy:
+  enabled: true
+  scrapeConfigs: true
+  certificates: true
+  postgres: true
+  domainPolicy: true
+
+longhornLocal:
+  enabled: false
+
+juicefsDatabase:
+  enabled: false
+  instances: 3
+  size: 10Gi
+  storageClassName: longhorn-local
+  credentialsSecret: juicefs-database
+
+networkPolicy:
+  enabled: true
+  allowedNamespaces:
+    - traefik
+    - kube-system
+    - victoria-metrics
+    - logging-operator
+    - cnpg-system
+    - juicefs
