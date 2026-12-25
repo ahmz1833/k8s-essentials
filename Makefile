@@ -1,4 +1,4 @@
-.PHONY: build ui test lint validate charts e2e isolation
+.PHONY: build ui dist test lint validate charts e2e isolation
 
 build: ui
 	CGO_ENABLED=0 go build -trimpath -o bin/k8s-essentials ./cmd/k8s-essentials
@@ -9,6 +9,18 @@ ui: web/node_modules
 web/node_modules: web/package-lock.json
 	npm --prefix web ci
 	touch $@
+
+# Set VERSION to the release, such as v0.1.0.
+dist: ui
+	rm -rf dist && mkdir dist
+	for platform in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
+	  os=$${platform%/*} arch=$${platform#*/}; \
+	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "-s -w -X main.release=$(VERSION)" -o dist/k8s-essentials ./cmd/k8s-essentials && \
+	  tar -C dist -czf dist/k8s-essentials-$$os-$$arch.tar.gz k8s-essentials || exit 1; \
+	done
+	rm dist/k8s-essentials
+	helm package charts/platform charts/tenant --destination dist
+	cd dist && sha256sum * > checksums.txt
 
 test: web/node_modules
 	go test -race ./...
