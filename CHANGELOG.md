@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/ahmz1833/k8s-essentials/compare/v0.3.0...v0.4.0) (2026-12-25)
+
+
+### Features
+
+* back up PostgreSQL to S3 and keep a distant copy ([#7](https://github.com/ahmz1833/k8s-essentials/issues/7)) ([cfdf951](https://github.com/ahmz1833/k8s-essentials/commit/cfdf951fb3c475f0f0251e3076a7a662aca4fc33))
+
 ## [0.3.0](https://github.com/ahmz1833/k8s-essentials/compare/v0.2.0...v0.3.0) (2026-12-25)
 
 
