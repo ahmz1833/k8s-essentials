@@ -55,15 +55,41 @@ func TestInvalidConfigIsRejected(t *testing.T) {
 
 func load(t *testing.T, settings, operators string) (*Cluster, error) {
 	t.Helper()
+	return loadFiles(t, map[string]string{"cluster.yaml": settings, "operators.yaml": operators})
+}
+
+func loadFiles(t *testing.T, files map[string]string) (*Cluster, error) {
+	t.Helper()
 	catalog, err := catalog.Load(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	for name, content := range map[string]string{"cluster.yaml": settings, "operators.yaml": operators} {
+	for name, content := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	return Load(root, dir, catalog)
+}
+
+func TestPlatformIsInstalledLastWhenConfigured(t *testing.T) {
+	cluster, err := loadFiles(t, map[string]string{"cluster.yaml": "context: a", "platform.yaml": "grafana: {host: grafana.example.com}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := cluster.Releases[len(cluster.Releases)-1]
+	if last.Name != "platform" || !last.Enabled || last.Namespace != AdminNamespace {
+		t.Fatalf("got %+v", last)
+	}
+	if len(last.Values) != 1 {
+		t.Fatalf("got values %v, want only the ones set by the cluster", last.Values)
+	}
+}
+
+func TestInvalidPlatformValuesAreRejected(t *testing.T) {
+	_, err := loadFiles(t, map[string]string{"cluster.yaml": "context: a", "platform.yaml": "certificates: {email: nobody}"})
+	if err == nil || !strings.Contains(err.Error(), "/certificates/email") {
+		t.Fatalf("got error %v", err)
+	}
 }

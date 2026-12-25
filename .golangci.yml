@@ -3,8 +3,8 @@ linters:
   enable: [bodyclose, copyloopvar, errorlint, gosec, misspell, noctx, revive, unconvert, unparam]
   settings:
     gosec:
-      # G104 repeats errcheck; G304 flags reading the repository the user points us at.
-      excludes: [G104, G304]
+      # G104 repeats errcheck; G304 and G703 flag files in folders the user points us at.
+      excludes: [G104, G304, G703]
     revive:
       rules:
         - {name: exported, disabled: true}

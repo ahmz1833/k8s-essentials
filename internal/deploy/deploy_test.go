@@ -2,11 +2,13 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ahmz1833/k8s-essentials/internal/catalog"
@@ -15,11 +17,25 @@ import (
 )
 
 type fake struct {
+	mutex   sync.Mutex
 	answers map[string]string
 	streams []run.Command
+	// failures counts how many downloads fail before one works.
+	failures int
+	pulls    int
 }
 
 func (f *fake) Read(_ context.Context, command run.Command) ([]byte, error) {
+	if len(command.Args) > 0 && command.Args[0] == "pull" {
+		f.mutex.Lock()
+		defer f.mutex.Unlock()
+		f.pulls++
+		if f.pulls <= f.failures {
+			return nil, errors.New("503")
+		}
+		destination := command.Args[len(command.Args)-1]
+		return nil, os.WriteFile(filepath.Join(destination, "any-name.tgz"), nil, 0o600)
+	}
 	for prefix, answer := range f.answers {
 		if strings.Contains(command.String(), prefix) {
 			return []byte(answer), nil
@@ -41,9 +57,10 @@ func newDeployer(t *testing.T, releases ...cluster.Release) (Deployer, *fake) {
 		"helm list":                      `[]`,
 	}}
 	return Deployer{
-		Cluster: &cluster.Cluster{Dir: t.TempDir(), Settings: cluster.Settings{Context: "test"}, Releases: releases},
-		Runner:  runner,
-		Out:     io.Discard,
+		Cluster:  &cluster.Cluster{Dir: t.TempDir(), Settings: cluster.Settings{Context: "test"}, Releases: releases},
+		Runner:   runner,
+		Out:      io.Discard,
+		CacheDir: t.TempDir(),
 	}, runner
 }
 
@@ -105,7 +122,7 @@ func TestPlanRefusesBadRequests(t *testing.T) {
 		want string
 	}{
 		"old cluster":      {nil, func(*fake) {}, "newer needs Kubernetes 1.34, but this cluster runs 1.33"},
-		"unknown operator": {[]string{"ghost"}, func(*fake) {}, "ghost is not an enabled operator"},
+		"unknown operator": {[]string{"ghost"}, func(*fake) {}, "ghost is not enabled in this cluster"},
 		"no helm-diff":     {nil, func(f *fake) { f.answers["helm plugin list"] = "NAME\n" }, "helm-diff"},
 	}
 	for name, test := range tests {
@@ -153,15 +170,14 @@ func TestDiffRetriesFailedReleases(t *testing.T) {
 }
 
 func TestApplyCreatesNamespacesAndSecretsBeforeReleases(t *testing.T) {
-	deployer, runner := newDeployer(t)
+	privileged := release("app")
+	privileged.Privileged = true
+	deployer, runner := newDeployer(t, privileged)
 	if err := os.WriteFile(filepath.Join(deployer.Cluster.Dir, "secrets.sops.yaml"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	runner.answers["sops decrypt"] = "decrypted"
 	runner.answers["helm show crds"] = "crds"
-	privileged := release("app")
-	privileged.Privileged = true
-
 	if err := deployer.Apply(t.Context(), planOf(privileged)); err != nil {
 		t.Fatal(err)
 	}
@@ -169,8 +185,8 @@ func TestApplyCreatesNamespacesAndSecretsBeforeReleases(t *testing.T) {
 	for _, command := range runner.streams {
 		got = append(got, command.Name+" "+string(command.Stdin))
 	}
-	namespace := `{"apiVersion":"v1","kind":"Namespace","metadata":{"labels":{"pod-security.kubernetes.io/enforce":"privileged"},"name":"app-system"}}`
-	want := []string{"kubectl " + namespace, "kubectl decrypted", "kubectl crds", "helm {}\n"}
+	namespace := `{"apiVersion":"v1","items":[{"apiVersion":"v1","kind":"Namespace","metadata":{"labels":{"pod-security.kubernetes.io/enforce":"privileged"},"name":"app-system"}}],"kind":"List"}`
+	want := []string{"kubectl " + namespace, "kubectl decrypted", "kubectl crds", "helm "}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
@@ -181,34 +197,34 @@ func TestApplyCreatesNamespacesAndSecretsBeforeReleases(t *testing.T) {
 	}
 }
 
-func TestApplyIgnoresDownloadMessagesInCRDs(t *testing.T) {
-	const pulled = "Pulled: example.com/app:1.0.0\nDigest: sha256:abc\n"
-	tests := map[string]struct {
-		output string
-		want   []string
-	}{
-		"no CRDs": {pulled, []string{"helm"}},
-		"CRDs":    {pulled + "---\nkind: X\n", []string{"kubectl ---\nkind: X\n", "helm"}},
+func TestChartsAreDownloadedOnceWithRetries(t *testing.T) {
+	deployer, runner := newDeployer(t, release("app"))
+	runner.failures = 2
+	var path string
+	for range 2 {
+		plan, err := deployer.Plan(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path = plan.Releases[0].ChartPath
 	}
-	for name, test := range tests {
-		t.Run(name, func(t *testing.T) {
-			deployer, runner := newDeployer(t)
-			runner.answers["helm show crds"] = test.output
-			if err := deployer.applyRelease(t.Context(), release("app")); err != nil {
-				t.Fatal(err)
-			}
-			var got []string
-			for _, command := range runner.streams {
-				if command.Name == "helm" {
-					got = append(got, "helm")
-				} else {
-					got = append(got, "kubectl "+string(command.Stdin))
-				}
-			}
-			if !slices.Equal(got, test.want) {
-				t.Fatalf("got %q, want %q", got, test.want)
-			}
-		})
+	if _, err := os.Stat(path); err != nil || filepath.Base(path) != "app-1.0.0.tgz" {
+		t.Fatalf("got chart %q, error %v", path, err)
+	}
+	if runner.pulls != 3 {
+		t.Fatalf("got %d downloads, want 2 failures and 1 success", runner.pulls)
+	}
+}
+
+func TestFailedDownloadLeavesNothingInTheCache(t *testing.T) {
+	deployer, runner := newDeployer(t, release("app"))
+	runner.failures = downloadAttempts
+	if _, err := deployer.Plan(t.Context(), nil); err == nil {
+		t.Fatal("got no error")
+	}
+	files, _ := filepath.Glob(filepath.Join(deployer.CacheDir, "charts", "*", "*"))
+	if len(files) > 0 {
+		t.Fatalf("left %v", files)
 	}
 }
 
@@ -225,6 +241,9 @@ func TestApplyLeavesOneDefaultStorageClass(t *testing.T) {
 	}
 	var got []string
 	for _, command := range runner.streams {
+		if !slices.Contains(command.Args, "annotate") {
+			continue
+		}
 		got = append(got, strings.Join(command.Args[len(command.Args)-2:], " "))
 	}
 	want := []string{"local-path " + defaultClassAnnotation + "=false", "longhorn " + defaultClassAnnotation + "=true"}
@@ -257,5 +276,56 @@ func TestDefaultStorageClassIsSetBeforeOperatorsThatNeedVolumes(t *testing.T) {
 	}
 	if want := []string{"disk", "default class", "app"}; !slices.Equal(got, want) {
 		t.Fatalf("got order %v, want %v", got, want)
+	}
+}
+
+func TestExportWritesAnInstallScriptInOrder(t *testing.T) {
+	disk := release("disk")
+	disk.Category = "storage"
+	off := release("off")
+	off.Enabled = false
+	deployer, runner := newDeployer(t, release("app"), disk, off)
+	deployer.Cluster.Settings.DefaultStorageClass = "disk"
+	runner.answers["helm show crds"] = "crds"
+	if err := os.WriteFile(filepath.Join(deployer.Cluster.Dir, "secrets.sops.yaml"), []byte("encrypted"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "out")
+	if err := deployer.Export(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	script, err := os.ReadFile(filepath.Join(dir, "install.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rest := string(script)
+	for _, part := range []string{"namespaces.json", "sops decrypt", "charts/disk-1.0.0.tgz", "storageclass disk", "charts/app-1.0.0.tgz"} {
+		_, after, found := strings.Cut(rest, part)
+		if !found {
+			t.Fatalf("%q is missing or out of order in:\n%s", part, script)
+		}
+		rest = after
+	}
+	if strings.Contains(string(script), "off") {
+		t.Fatal("a disabled operator was exported")
+	}
+	for _, file := range []string{"values/app.yaml", "charts/app-1.0.0.tgz", "namespaces.json"} {
+		if _, err := os.Stat(filepath.Join(dir, file)); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := deployer.Export(t.Context(), dir); err == nil {
+		t.Fatal("overwrote an existing folder")
+	}
+}
+
+func TestHelmForgetsValuesThatWereRemoved(t *testing.T) {
+	deployer, runner := newDeployer(t, release("app"))
+	if err := deployer.Apply(t.Context(), planOf(release("app"))); err != nil {
+		t.Fatal(err)
+	}
+	last := runner.streams[len(runner.streams)-1]
+	if last.Name != "helm" || !slices.Contains(last.Args, "--reset-values") {
+		t.Fatalf("got %s", last)
 	}
 }

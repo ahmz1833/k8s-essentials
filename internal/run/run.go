@@ -5,8 +5,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 type Command struct {
@@ -18,12 +20,17 @@ type Command struct {
 func (c Command) String() string {
 	words := []string{c.Name}
 	for _, arg := range c.Args {
-		if arg == "" || strings.ContainsAny(arg, " \t\n\"'`$&|;<>(){}[]*?#~\\") {
-			arg = "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
-		}
-		words = append(words, arg)
+		words = append(words, Quote(arg))
 	}
 	return strings.Join(words, " ")
+}
+
+// Quote makes text safe to use as one shell word.
+func Quote(text string) string {
+	if text != "" && !strings.ContainsAny(text, " \t\n\"'`$&|;<>(){}[]*?#~\\!") {
+		return text
+	}
+	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }
 
 type Runner interface {
@@ -62,5 +69,8 @@ func (s Shell) Stream(ctx context.Context, command Command) error {
 func prepare(ctx context.Context, command Command) *exec.Cmd {
 	process := exec.CommandContext(ctx, command.Name, command.Args...) //nolint:gosec // Arguments never pass through a shell.
 	process.Stdin = bytes.NewReader(command.Stdin)
+	// Killing Helm would leave the release locked; an interrupt lets it record the failure.
+	process.Cancel = func() error { return process.Process.Signal(os.Interrupt) }
+	process.WaitDelay = 30 * time.Second
 	return process
 }

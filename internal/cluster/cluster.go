@@ -29,13 +29,21 @@ type Settings struct {
 	PodCIDRs            []string `json:"podCIDRs,omitempty"`
 }
 
-// Release is a catalog operator with this cluster's version and values applied.
+// Release is a catalog operator or a chart of this repository, with this cluster's values.
 type Release struct {
 	catalog.Operator
 	Enabled bool
 	// Status is Helm's status of the installed release, or empty.
 	Status string
+	// ChartPath is the chart on disk: part of the repository, or downloaded.
+	ChartPath string
 }
+
+const (
+	// AdminNamespace holds central services and the release records tenants must not read.
+	AdminNamespace  = "k8s-essentials"
+	platformRelease = "platform"
+)
 
 type choice struct {
 	Enabled bool           `json:"enabled"`
@@ -75,7 +83,57 @@ func Load(root, name string, operators []catalog.Operator) (*Cluster, error) {
 		unknown := slices.Sorted(maps.Keys(choices))
 		return nil, fmt.Errorf("%s: not in the catalog: %s", path, strings.Join(unknown, ", "))
 	}
+
+	platform, err := loadPlatform(root, filepath.Join(dir, "platform.yaml"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return cluster, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	cluster.Releases = append(cluster.Releases, platform)
 	return cluster, nil
+}
+
+func loadPlatform(root, path string) (Release, error) {
+	chart := filepath.Join(root, "charts", "platform")
+	values, err := loadValues(chart, path)
+	return Release{
+		Enabled:   true,
+		ChartPath: chart,
+		Operator: catalog.Operator{
+			Name:      platformRelease,
+			Namespace: AdminNamespace,
+			// The log collector reads container logs from each node's disk.
+			Privileged: true,
+			Values:     values,
+		},
+	}, err
+}
+
+// loadValues returns the file's values after checking them, combined with the chart's defaults, against its schema.
+func loadValues(chart, path string) (map[string]any, error) {
+	var values, defaults map[string]any
+	for file, into := range map[string]*map[string]any{path: &values, filepath.Join(chart, "values.yaml"): &defaults} {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		if err := yaml.UnmarshalStrict(data, into); err != nil {
+			return nil, fmt.Errorf("%s: %w", file, err)
+		}
+	}
+	rules, err := schema.Load(filepath.Join(chart, "values.schema.json"))
+	if err != nil {
+		return nil, err
+	}
+	if err := rules.Validate(merge(defaults, values)); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if values == nil {
+		values = map[string]any{}
+	}
+	return values, nil
 }
 
 func (c *Cluster) SecretsPath() string {

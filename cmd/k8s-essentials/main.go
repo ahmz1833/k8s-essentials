@@ -8,6 +8,8 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -19,7 +21,7 @@ import (
 )
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := newCommand().ExecuteContext(ctx); err != nil {
 		stop()
@@ -35,7 +37,7 @@ func newCommand() *cobra.Command {
 		SilenceUsage: true,
 	}
 	command.PersistentFlags().StringVar(&root, "root", ".", "path to the k8s-essentials repository")
-	command.AddCommand(validateCommand(&root), diffCommand(&root), applyCommand(&root))
+	command.AddCommand(validateCommand(&root), diffCommand(&root), applyCommand(&root), exportCommand(&root))
 	return command
 }
 
@@ -104,28 +106,64 @@ func applyCommand(root *string) *cobra.Command {
 }
 
 func addOnlyFlag(command *cobra.Command, only *[]string) {
-	command.Flags().StringSliceVar(only, "only", nil, "limit to these operators")
+	command.Flags().StringSliceVar(only, "only", nil, "limit to these releases, such as traefik or platform")
 }
 
-func preview(command *cobra.Command, root, name string, only []string) (deploy.Deployer, *deploy.Plan, error) {
-	out := command.OutOrStdout()
-	var deployer deploy.Deployer
+func exportCommand(root *string) *cobra.Command {
+	return &cobra.Command{
+		Use:   "export <cluster> <folder>",
+		Short: "Write charts, values and a script to install them without this tool",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(command *cobra.Command, args []string) error {
+			deployer, err := newDeployer(command, *root, args[0])
+			if err != nil {
+				return err
+			}
+			if err := deployer.Export(command.Context(), args[1]); err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(command.OutOrStdout(), "Run %s to install.\n", filepath.Join(args[1], "install.sh"))
+			return err
+		},
+	}
+}
+
+func newDeployer(command *cobra.Command, root, name string) (deploy.Deployer, error) {
 	operators, err := catalog.Load(root)
 	if err != nil {
-		return deployer, nil, err
+		return deploy.Deployer{}, err
 	}
 	target, err := cluster.Load(root, name, operators)
 	if err != nil {
+		return deploy.Deployer{}, err
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return deploy.Deployer{}, err
+	}
+	out := command.OutOrStdout()
+	return deploy.Deployer{
+		Cluster:    target,
+		Runner:     run.Shell{Out: out},
+		Out:        out,
+		Color:      isTerminal(os.Stdout),
+		CacheDir:   filepath.Join(cache, "k8s-essentials"),
+		RetryDelay: 2 * time.Second,
+	}, nil
+}
+
+func preview(command *cobra.Command, root, name string, only []string) (deploy.Deployer, *deploy.Plan, error) {
+	deployer, err := newDeployer(command, root, name)
+	if err != nil {
 		return deployer, nil, err
 	}
-	deployer = deploy.Deployer{Cluster: target, Runner: run.Shell{Out: out}, Out: out, Color: isTerminal(os.Stdout)}
 	plan, err := deployer.Plan(command.Context(), only)
 	if err != nil {
 		return deployer, nil, err
 	}
 	changed, err := deployer.Diff(command.Context(), plan)
 	if err == nil && len(changed.Releases) == 0 {
-		_, err = fmt.Fprintln(out, "No release changes.")
+		_, err = fmt.Fprintln(command.OutOrStdout(), "No release changes.")
 	}
 	return deployer, changed, err
 }

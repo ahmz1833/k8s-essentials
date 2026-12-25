@@ -9,10 +9,11 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 	"sigs.k8s.io/yaml"
@@ -23,7 +24,6 @@ import (
 
 const defaultClassAnnotation = "storageclass.kubernetes.io/is-default-class"
 
-// Most of a diff is spent waiting for chart downloads.
 const parallelDiffs = 6
 
 type Deployer struct {
@@ -31,6 +31,9 @@ type Deployer struct {
 	Runner  run.Runner
 	Out     io.Writer
 	Color   bool
+	// CacheDir keeps downloaded charts and the values passed to Helm, so printed commands can be run by hand.
+	CacheDir   string
+	RetryDelay time.Duration
 }
 
 type Plan struct {
@@ -60,7 +63,7 @@ func (d Deployer) Plan(ctx context.Context, only []string) (*Plan, error) {
 
 	for _, name := range only {
 		if !slices.ContainsFunc(d.Cluster.Releases, func(r cluster.Release) bool { return r.Name == name && r.Enabled }) {
-			return nil, fmt.Errorf("%s is not an enabled operator", name)
+			return nil, fmt.Errorf("%s is not enabled in this cluster", name)
 		}
 	}
 	var problems []error
@@ -90,7 +93,10 @@ func (d Deployer) Plan(ctx context.Context, only []string) (*Plan, error) {
 		}
 		plan.Releases = append(plan.Releases, release)
 	}
-	return plan, errors.Join(problems...)
+	if err := errors.Join(problems...); err != nil {
+		return nil, err
+	}
+	return plan, d.fetchCharts(ctx, plan.Releases)
 }
 
 // Diff shows what would change and returns a plan of only the releases that need it.
@@ -145,23 +151,13 @@ func (d Deployer) Diff(ctx context.Context, plan *Plan) (*Plan, error) {
 }
 
 func (d Deployer) Apply(ctx context.Context, plan *Plan) error {
-	for _, release := range plan.Releases {
-		if err := d.applyNamespace(ctx, release); err != nil {
-			return err
-		}
+	if err := d.applyNamespaces(ctx); err != nil {
+		return err
 	}
 	if err := d.applySecrets(ctx); err != nil {
 		return err
 	}
-	// Other operators may wait for a volume from the default StorageClass.
-	var storage, others []cluster.Release
-	for _, release := range plan.Releases {
-		if release.Category == "storage" {
-			storage = append(storage, release)
-		} else {
-			others = append(others, release)
-		}
-	}
+	storage, others := splitStorage(plan.Releases)
 	if err := d.applyReleases(ctx, storage); err != nil {
 		return err
 	}
@@ -169,6 +165,18 @@ func (d Deployer) Apply(ctx context.Context, plan *Plan) error {
 		return err
 	}
 	return d.applyReleases(ctx, others)
+}
+
+// splitStorage separates what must go first, because other operators may wait for a volume from the default StorageClass.
+func splitStorage(releases []cluster.Release) (storage, others []cluster.Release) {
+	for _, release := range releases {
+		if release.Category == "storage" {
+			storage = append(storage, release)
+		} else {
+			others = append(others, release)
+		}
+	}
+	return storage, others
 }
 
 func (d Deployer) applyReleases(ctx context.Context, releases []cluster.Release) error {
@@ -180,20 +188,32 @@ func (d Deployer) applyReleases(ctx context.Context, releases []cluster.Release)
 	return nil
 }
 
-func (d Deployer) applyNamespace(ctx context.Context, release cluster.Release) error {
-	labels := map[string]string{}
-	if release.Privileged {
-		labels["pod-security.kubernetes.io/enforce"] = "privileged"
-	}
-	manifest, err := json.Marshal(map[string]any{
-		"apiVersion": "v1",
-		"kind":       "Namespace",
-		"metadata":   map[string]any{"name": release.Namespace, "labels": labels},
-	})
+// applyNamespaces covers every enabled release, because the secrets file is always applied as a whole.
+func (d Deployer) applyNamespaces(ctx context.Context) error {
+	manifest, err := d.namespaces()
 	if err != nil {
 		return err
 	}
 	return d.Runner.Stream(ctx, d.kubectlApply(manifest))
+}
+
+func (d Deployer) namespaces() ([]byte, error) {
+	namespaces := []map[string]any{}
+	for _, release := range d.Cluster.Releases {
+		if !release.Enabled {
+			continue
+		}
+		labels := map[string]string{}
+		if release.Privileged {
+			labels["pod-security.kubernetes.io/enforce"] = "privileged"
+		}
+		namespaces = append(namespaces, map[string]any{
+			"apiVersion": "v1",
+			"kind":       "Namespace",
+			"metadata":   map[string]any{"name": release.Namespace, "labels": labels},
+		})
+	}
+	return json.Marshal(map[string]any{"apiVersion": "v1", "kind": "List", "items": namespaces})
 }
 
 func (d Deployer) applySecrets(ctx context.Context) error {
@@ -210,12 +230,10 @@ func (d Deployer) applySecrets(ctx context.Context) error {
 
 func (d Deployer) applyRelease(ctx context.Context, release cluster.Release) error {
 	// Helm installs a chart's crds/ directory once and never upgrades it.
-	crds, err := d.Runner.Read(ctx, run.Command{Name: "helm", Args: append([]string{"show", "crds"}, chartArgs(release)...)})
+	crds, err := d.Runner.Read(ctx, run.Command{Name: "helm", Args: []string{"show", "crds", release.ChartPath}})
 	if err != nil {
 		return err
 	}
-	// Helm mixes these lines into the output of OCI charts.
-	crds = regexp.MustCompile(`(?m)^(Pulled|Digest): .*\n?`).ReplaceAll(crds, nil)
 	if len(bytes.TrimSpace(crds)) > 0 {
 		if err := d.Runner.Stream(ctx, d.kubectlApply(crds)); err != nil {
 			return err
@@ -319,14 +337,25 @@ func (d Deployer) preinstalled(ctx context.Context, release cluster.Release) (bo
 }
 
 func (d Deployer) helm(release cluster.Release, verb ...string) (run.Command, error) {
-	values, err := yaml.Marshal(release.Values)
+	values, err := d.writeValues(filepath.Join(d.CacheDir, "values", d.Cluster.Settings.Context), release)
 	if err != nil {
 		return run.Command{}, err
 	}
-	args := append(verb, release.Name)
-	args = append(args, chartArgs(release)...)
-	args = append(args, "--namespace", release.Namespace, "--kube-context", d.Cluster.Settings.Context, "--values", "-")
-	return run.Command{Name: "helm", Args: args, Stdin: values}, nil
+	// Without values of its own, a release would silently keep the ones from its last install.
+	args := append(verb, "--reset-values", release.Name, release.ChartPath, "--namespace", release.Namespace, "--kube-context", d.Cluster.Settings.Context, "--values", values)
+	return run.Command{Name: "helm", Args: args}, nil
+}
+
+func (d Deployer) writeValues(dir string, release cluster.Release) (string, error) {
+	values, err := yaml.Marshal(release.Values)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, release.Name+".yaml")
+	return path, os.WriteFile(path, values, 0o600)
 }
 
 func (d Deployer) kubectl(args ...string) run.Command {
@@ -341,14 +370,6 @@ func (d Deployer) kubectlApply(manifest []byte) run.Command {
 
 func (d Deployer) note(format string, args ...any) {
 	fmt.Fprintf(d.Out, "Note: "+format+"\n", args...)
-}
-
-func chartArgs(release cluster.Release) []string {
-	chart := release.Chart
-	if strings.HasPrefix(chart.Repository, "oci://") {
-		return []string{chart.Repository + "/" + chart.Name, "--version", chart.Version}
-	}
-	return []string{chart.Name, "--repo", chart.Repository, "--version", chart.Version}
 }
 
 func minorOf(version string) int {
