@@ -67,6 +67,21 @@ k8s-essentials apply my-cluster
 
 Every component has a pinned version. `version` in `cluster.yaml` fixes the version of k8s-essentials that may change the cluster, and with it all defaults. To upgrade, change it, run `diff` with the new release, and review. A single operator can have its own `version`, as above.
 
+### Image mirrors
+
+If your nodes can't reach a registry, or shouldn't, name a mirror in `cluster.yaml`. It applies to operators, the platform and tenants:
+
+```yaml
+mirrors:
+  - {from: docker.io, to: mirror.example.com}
+  # A mirror that leaves out part of the path
+  - {from: registry.k8s.io/sig-storage, to: mirror.example.com/k8s}
+```
+
+The longest match wins. `diff` shows the new image names, and the tool stops if it can't mirror one. Images that operators choose themselves, such as those of PostgreSQL, VictoriaMetrics and Fluentd, keep their source; mirror those in the container runtime of the nodes, which covers every image.
+
+Grafana downloads its logs plugin from grafana.com and doesn't start without it. If that is blocked, set `grafana.logsPluginUrl` in `platform.yaml` to another address of the zip file, such as the one on [GitHub](https://github.com/VictoriaMetrics/victorialogs-datasource/releases).
+
 ## Operators
 
 `apply` shows the changes and asks before touching the cluster. Add `--only traefik` to limit either command. Disabling an operator never uninstalls it; the tool prints the command to do so.

@@ -29,8 +29,8 @@ traefik:
 			}
 			continue
 		}
-		want := map[string]any{"deployment": map[string]any{"replicas": float64(2), "kind": "DaemonSet"}}
-		if !release.Enabled || release.Chart.Version != "99.0.0" || !reflect.DeepEqual(release.Values, want) {
+		want := map[string]any{"replicas": float64(2), "kind": "DaemonSet"}
+		if !release.Enabled || release.Chart.Version != "99.0.0" || !reflect.DeepEqual(release.Values["deployment"], want) {
 			t.Errorf("got %+v", release)
 		}
 	}

@@ -183,7 +183,7 @@ A folder given with `--clusters` holds one folder per cluster:
 
 | File | Contains |
 |---|---|
-| `cluster.yaml` | Kubeconfig context, version of k8s-essentials, public API address, pod CIDRs and default StorageClass |
+| `cluster.yaml` | Kubeconfig context, version of k8s-essentials, public API address, pod CIDRs, default StorageClass and image mirrors |
 | `operators.yaml` | Enabled operators, their versions and values |
 | `platform.yaml` | Platform chart values |
 | `dashboards/*.json`, `rules/*.yaml` | Your own Grafana dashboards and alert rules |
@@ -193,6 +193,11 @@ A folder given with `--clusters` holds one folder per cluster:
 | `secrets.sops.yaml` | Encrypted Kubernetes Secrets |
 
 A `catalog/` folder next to the clusters adds operators, or replaces built-in ones of the same name.
+
+### Mirrors
+
+- `mirrors` in `cluster.yaml` rewrites the images in each chart's values, so the diff and the exported script show them. Rewriting pods in the cluster instead would make CloudNativePG restart its databases forever, because it compares their images with its own settings.
+- Charts put image names together in different ways, so each one is rendered before and after. The tool stops unless every image is the expected one.
 
 ### Versions
 

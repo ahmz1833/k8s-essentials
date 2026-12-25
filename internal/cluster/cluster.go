@@ -27,6 +27,13 @@ type Settings struct {
 	DefaultStorageClass string   `json:"defaultStorageClass,omitempty"`
 	PodCIDRs            []string `json:"podCIDRs,omitempty"`
 	APIServer           string   `json:"apiServer,omitempty"`
+	Mirrors             []Mirror `json:"mirrors,omitempty"`
+}
+
+// Mirror replaces the start of image names, such as a registry or a folder in it.
+type Mirror struct {
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
 // Release is a catalog operator or a chart of this repository, with this cluster's values.
@@ -95,7 +102,7 @@ func Load(root, dir string, operators []catalog.Operator) (*Cluster, error) {
 		if picked.Version != "" {
 			operator.Chart.Version = picked.Version
 		}
-		operator.Values = merge(operator.Values, picked.Values)
+		operator.Values = Merge(operator.Values, picked.Values)
 		if err := operator.Validate(); err != nil {
 			return nil, fmt.Errorf("%s: %s: %w", path, operator.Name, err)
 		}
@@ -139,7 +146,7 @@ func loadPlatform(root, dir string) (Release, error) {
 	if err != nil {
 		return Release{}, err
 	}
-	values = merge(merge(values, nested("grafana.dashboards", dashboards)), nested("alerting.rules", rules))
+	values = Merge(Merge(values, nested("grafana.dashboards", dashboards)), nested("alerting.rules", rules))
 	if err := validateValues(chart, values); err != nil {
 		return Release{}, fmt.Errorf("%s: %w", path, err)
 	}
@@ -172,7 +179,7 @@ func validateValues(chart string, values map[string]any) error {
 	if err != nil {
 		return err
 	}
-	return rules.Validate(withoutNulls(merge(defaults, values)))
+	return rules.Validate(withoutNulls(Merge(defaults, values)))
 }
 
 // withoutNulls follows Helm, where null removes a default.
@@ -210,8 +217,8 @@ func read(root, format, path string, into any) error {
 	return schema.Decode(path, into)
 }
 
-// merge follows Helm: maps combine, and anything else is replaced.
-func merge(base, override map[string]any) map[string]any {
+// Merge follows Helm: maps combine, and anything else is replaced.
+func Merge(base, override map[string]any) map[string]any {
 	merged := maps.Clone(base)
 	if merged == nil {
 		merged = map[string]any{}
@@ -220,7 +227,7 @@ func merge(base, override map[string]any) map[string]any {
 		below, isMap := merged[key].(map[string]any)
 		above, wantsMap := value.(map[string]any)
 		if isMap && wantsMap {
-			merged[key] = merge(below, above)
+			merged[key] = Merge(below, above)
 		} else {
 			merged[key] = value
 		}

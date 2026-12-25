@@ -57,9 +57,14 @@ jobs:
       HELM_UNITTEST_VERSION: v1.3.0
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
       - uses: azure/setup-helm@v5
       - run: helm plugin install https://github.com/helm-unittest/helm-unittest --version "$HELM_UNITTEST_VERSION" --verify=false
       - run: make charts
+      - name: Every image can be mirrored
+        run: make mirrors
 
   e2e:
     name: End to end

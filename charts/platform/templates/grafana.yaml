@@ -116,9 +116,9 @@ spec:
               valueFrom: {secretKeyRef: {name: {{ $adminSecret }}, key: username}}
             - name: GF_SECURITY_ADMIN_PASSWORD
               valueFrom: {secretKeyRef: {name: {{ $adminSecret }}, key: password}}
-            {{- if $victoriaLogs }}
+            {{- if and $victoriaLogs .Values.grafana.logsPluginVersion }}
             - name: GF_PLUGINS_PREINSTALL_SYNC
-              value: victoriametrics-logs-datasource@{{ .Values.grafana.logsPluginVersion }}
+              value: victoriametrics-logs-datasource@{{ .Values.grafana.logsPluginVersion }}{{ with .Values.grafana.logsPluginUrl }}@{{ . }}{{ end }}
             {{- end }}
             {{- with .Values.grafana.host }}
             - name: GF_SERVER_ROOT_URL
