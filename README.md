@@ -31,7 +31,15 @@ You need `kubectl` 1.31 or newer, and Helm 4 with the [helm-diff](https://github
 
 2. Pick a folder for your clusters, such as `clusters` in your own infrastructure repository. You never need to change or copy this one.
 
-3. Open the UI, add a cluster and switch on what you need:
+3. Make sure `kubectl` knows your cluster. The tool uses the same kubeconfig, and each cluster names one of its contexts:
+
+   ```sh
+   kubectl config get-contexts
+   ```
+
+   If the context is in a file of its own, first run `export KUBECONFIG=~/.kube/my-cluster.yaml` in the shell where you start the tool or its UI. Otherwise you get `context "..." does not exist`.
+
+4. Open the UI, add a cluster and switch on what you need:
 
    ```sh
    k8s-essentials ui --clusters clusters
@@ -61,7 +69,11 @@ k8s-essentials diff my-cluster
 k8s-essentials apply my-cluster
 ```
 
-`--clusters` defaults to `clusters` in the current folder.
+`my-cluster` stands for the name of your cluster, which is the name of its folder. `--clusters` is the folder above it, not the cluster itself, and defaults to `clusters` in the current folder. For example, with the settings of a cluster called `production` in `infra/k8s/production/cluster.yaml`:
+
+```sh
+k8s-essentials diff production --clusters infra/k8s
+```
 
 ### Versions
 
@@ -215,14 +227,16 @@ Uninstalling a tenant removes its access but keeps its namespaces, workloads, ne
 
 ## Access
 
-Give a person or a pipeline its own kubeconfig for a tenant:
+Give a person or a pipeline its own kubeconfig for a tenant. [Create the tenant](#tenants) and apply it first, then replace `my-cluster`, `alpha` and the names with your own:
 
 ```sh
 k8s-essentials access add-user my-cluster alpha alice@example.com --role editor
 k8s-essentials access add-pipeline my-cluster alpha gitlab
 ```
 
-Each command records the new identity in the tenant's file, shows what changes in the cluster, and applies it after you confirm. Every identity ends in 6 random characters, such as `alice@example.com-8f2a9c`; the other commands need the full name:
+Each command records the new identity in the tenant's file, shows what changes in the cluster, and applies it after you confirm. Every identity ends in 6 random characters, such as `alice@example.com-8f2a9c`; the other commands need the full name.
+
+The kubeconfig is saved in the current folder as `<identity>.kubeconfig`, or where `--out` says. It works like a password: keep it out of git, send it over a private channel, then delete it.
 
 | Command | Does |
 |---|---|
