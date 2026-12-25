@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/ahmz1833/k8s-essentials/compare/v0.2.0...v0.3.0) (2026-12-25)
+
+
+### Features
+
+* choose the nodes for log collection and databases ([#5](https://github.com/ahmz1833/k8s-essentials/issues/5)) ([4c3a0ef](https://github.com/ahmz1833/k8s-essentials/commit/4c3a0ef5eb5b6b989aa5e8e69b99b260fcebc3c9))
+
 ## [0.2.0](https://github.com/ahmz1833/k8s-essentials/compare/v0.1.0...v0.2.0) (2026-12-25)
 
 
