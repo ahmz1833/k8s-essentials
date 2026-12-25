@@ -39,7 +39,7 @@ EOF
 
 create_k3s() {
   "$engine" run -d --name "$name" --privileged --tmpfs /run --tmpfs /var/run -v /var/lib/rancher -p 127.0.0.1:16443:6443 \
-    "$K3S_IMAGE" server --tls-san 127.0.0.1 --kubelet-arg=feature-gates=KubeletInUserNamespace=true >/dev/null
+    "$K3S_IMAGE" server --cluster-init --tls-san 127.0.0.1 --kubelet-arg=feature-gates=KubeletInUserNamespace=true >/dev/null
   # Rootless engines often lack the cpuset cgroup that k3s needs.
   retry "$engine" exec "$name" test -s /etc/rancher/k3s/k3s.yaml 2>/dev/null || { "$engine" logs "$name" 2>&1 | tail; return 1; }
   "$engine" exec "$name" cat /etc/rancher/k3s/k3s.yaml | sed 's/:6443/:16443/' >"$KUBECONFIG"
@@ -50,10 +50,22 @@ create_k3s() {
 retry kubectl get serviceaccount default >/dev/null
 kubectl wait --for=condition=Ready node --all --timeout=180s
 cp -r test/e2e/isolation "$work/config"
+certificates=""
+if [ "$kind" = k3s ]; then
+  tls=/var/lib/rancher/k3s/server/tls/etcd
+  certificates=", caCertPath: $tls/server-ca.crt, clientCertPath: $tls/client.crt, clientKeyPath: $tls/client.key"
+fi
+# The rule always matches, because a new etcd has nothing to give back.
+echo "etcd-defrag: {enabled: true, values: {defragRule: dbSize > 0$certificates}}" >>"$work/config/operators.yaml"
 bin/k8s-essentials apply "$work/config" --yes
 kubectl apply -f test/e2e/isolation/pods.yaml
 for namespace in red-one red-two blue default; do kubectl wait -n "$namespace" --for=condition=Ready pod/web --timeout=180s; done
 retry kubectl wait -A --for=condition=Ready pod -l app.kubernetes.io/name=traefik --timeout=120s
+
+echo "== Etcd"
+kubectl create job -n etcd-defrag now --from=cronjob/etcd-defrag
+kubectl wait -n etcd-defrag --for=condition=Complete job/now --timeout=120s
+kubectl logs -n etcd-defrag job/now | grep "Finished defragmenting"
 
 address() { kubectl get pod -n "$1" "${3:-web}" ${2:+-l "$2"} -o jsonpath='{.status.podIP}'; }
 connect() { kubectl exec -n "$1" web -- /agnhost connect --timeout=3s "$2" 2>"$work/connect"; }

@@ -57,7 +57,7 @@ Every operator can be switched on or off per cluster.
 | Logging | `logging-operator`, `victoria-logs` |
 | Storage | `longhorn`, `juicefs-csi`, `csi-driver-nfs`, `local-path-provisioner` |
 | Databases | `cloudnative-pg` |
-| Core | `metrics-server` |
+| Core | `metrics-server`, `etcd-defrag` |
 | Backup and security | `velero`, `kyverno`, `trivy-operator` |
 
 - k3s ships Traefik, `metrics-server` and `local-path-provisioner`. The catalog says how to detect them, so they aren't installed twice.

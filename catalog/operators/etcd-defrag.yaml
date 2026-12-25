@@ -1,0 +1,60 @@
+name: etcd-defrag
+title: etcd-defrag
+description: Gives disk space that etcd no longer uses back to it, one member at a time.
+category: core
+homepage: https://github.com/ahrtr/etcd-defrag
+requirements:
+  - Etcd running on the control plane nodes, as with kubeadm, k3s (cluster-init) and RKE2. Managed clusters and k3s on SQLite don't need it.
+  - On k3s and RKE2, set the three certificate paths; the defaults are those of kubeadm.
+chart:
+  repository: oci://gsoci.azurecr.io/charts/giantswarm
+  name: etcd-defrag
+  version: 1.2.14
+namespace: etcd-defrag
+privileged: true
+values:
+  image: {registry: ghcr.io, image: ahrtr/etcd-defrag}
+  schedule: 0 3 * * *
+  etcdStorageQuotaBytes: 2147483648
+  defragRule: dbSizeFree > 200*1024*1024
+  args:
+    # The API server already compacts.
+    - --compaction=false
+    # A member stops answering while it is defragmented. Going on to the next one after a timeout could cost the quorum.
+    - --command-timeout=5m
+    - --continue-on-error=false
+    - --wait-between-defrags=30s
+  kyvernoPolicyExceptions: {enabled: false}
+schema:
+  type: object
+  properties:
+    schedule:
+      type: string
+      title: Schedule
+      description: Cron format, in the time zone of the control plane.
+      default: 0 3 * * *
+    defragRule:
+      type: string
+      title: When to defragment
+      description: Members that don't match are skipped, because a member can't answer while it is defragmented.
+      default: dbSizeFree > 200*1024*1024
+    caCertPath:
+      type: string
+      title: CA certificate on the node
+      default: /etc/kubernetes/pki/etcd/ca.crt
+      examples: [/var/lib/rancher/k3s/server/tls/etcd/server-ca.crt]
+    clientCertPath:
+      type: string
+      title: Client certificate on the node
+      default: /etc/kubernetes/pki/apiserver-etcd-client.crt
+      examples: [/var/lib/rancher/k3s/server/tls/etcd/client.crt]
+    clientKeyPath:
+      type: string
+      title: Client key on the node
+      default: /etc/kubernetes/pki/apiserver-etcd-client.key
+      examples: [/var/lib/rancher/k3s/server/tls/etcd/client.key]
+    etcdStorageQuotaBytes:
+      type: integer
+      title: Storage limit of etcd in bytes
+      description: Only used by etcd before 3.6, which doesn't report its own limit.
+      default: 2147483648
