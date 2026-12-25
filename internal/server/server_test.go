@@ -6,7 +6,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -103,15 +102,15 @@ func start(t *testing.T) *client {
 	}()
 	stop := func() { cancel(); <-ended }
 	t.Cleanup(stop)
-	link := <-links
-	jar, _ := cookiejar.New(nil)
-	c := &client{t: t, Client: http.Client{Jar: jar}, base: "http://" + listener.Addr().String(), dir: dir, stop: stop}
-	response, err := c.Get(link)
-	if err != nil {
-		t.Fatal(err)
-	}
-	response.Body.Close()
-	return c
+	base, token, _ := strings.Cut(<-links, "/#token=")
+	return &client{t: t, Client: http.Client{Transport: bearer(token)}, base: base, dir: dir, stop: stop}
+}
+
+type bearer string
+
+func (b bearer) RoundTrip(request *http.Request) (*http.Response, error) {
+	request.Header.Set("Authorization", "Bearer "+string(b))
+	return http.DefaultTransport.RoundTrip(request)
 }
 
 func (c *client) call(method, path, body string) (status int, answer map[string]any) {
@@ -157,7 +156,7 @@ func (c *client) waitFor(state string) map[string]any {
 func TestStrangersAreKeptOut(t *testing.T) {
 	c := start(t)
 	tests := map[string]struct {
-		withCookie   bool
+		withToken    bool
 		host, origin string
 		want         int
 	}{
@@ -179,7 +178,7 @@ func TestStrangersAreKeptOut(t *testing.T) {
 				request.Header.Set("Origin", test.origin)
 			}
 			caller := &http.Client{}
-			if test.withCookie {
+			if test.withToken {
 				caller = &c.Client
 			}
 			response, err := caller.Do(request)
@@ -239,6 +238,83 @@ func TestNewClusterStartsFromAnExample(t *testing.T) {
 	}
 	if content := c.read("../mine/cluster.yaml"); !strings.Contains(content, "context: prod\n") {
 		t.Errorf("got %s", content)
+	}
+}
+
+func TestCreatingTwiceKeepsTheFirst(t *testing.T) {
+	c := start(t)
+	results := make(chan int, 8)
+	for range cap(results) {
+		go func() {
+			status, _ := c.call("POST", "/api/clusters", `{"name":"mine","example":"multitenant-paas","context":"prod"}`)
+			results <- status
+		}()
+	}
+	created := 0
+	for range cap(results) {
+		if <-results == http.StatusOK {
+			created++
+		}
+	}
+	if _, view := c.call("GET", "/api/clusters/mine", ""); created != 1 || view["problem"] != "" {
+		t.Errorf("created %d times: %v", created, view["problem"])
+	}
+}
+
+func TestSavingKeepsALinkedFileShared(t *testing.T) {
+	c := start(t)
+	shared := filepath.Join(t.TempDir(), "shared.yaml")
+	if err := os.WriteFile(shared, []byte("a: 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(shared, filepath.Join(c.dir, "tenant-defaults.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"content":"a: 2\n","version":"` + versionOf([]byte("a: 1\n")) + `"}`
+	if status, answer := c.call("PUT", "/api/clusters/test/files/tenant-defaults.yaml", body); status != http.StatusOK {
+		t.Fatalf("got %d %v", status, answer)
+	}
+	if content, _ := os.ReadFile(shared); string(content) != "a: 2\n" {
+		t.Errorf("got %s", content)
+	}
+}
+
+func TestDeclinedJobHoldsTheClusterUntilItsEditsAreUndone(t *testing.T) {
+	jobs := jobs{latest: map[string]*job{}}
+	undo := make(chan struct{})
+	started, err := jobs.start(t.Context(), "test", func(ctx context.Context, job *job) error {
+		job.confirm(ctx, &deploy.Plan{})
+		<-undo
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for started.view().State != stateConfirm {
+		time.Sleep(time.Millisecond)
+	}
+	if err := started.reply(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	if jobs.whenIdle("test", func() error { return nil }) == nil {
+		t.Error("a file was saved before the declined edit was undone")
+	}
+	close(undo)
+	jobs.group.Wait()
+	if state := started.view().State; state != stateCancelled {
+		t.Errorf("got %s", state)
+	}
+}
+
+func TestQuestionNamesTheContextThatWillChange(t *testing.T) {
+	c := start(t)
+	settings := strings.Replace(c.read("cluster.yaml"), "context: a", "context: other", 1)
+	if err := os.WriteFile(filepath.Join(c.dir, "cluster.yaml"), []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.call("POST", "/api/clusters/test/apply", `{"only":["platform"]}`)
+	if job := c.waitFor(stateConfirm); job["context"] != "other" {
+		t.Errorf("got %v", job["context"])
 	}
 }
 

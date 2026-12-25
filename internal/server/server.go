@@ -7,7 +7,6 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"net"
@@ -53,7 +52,8 @@ func (s *Server) Run(ctx context.Context, listener net.Listener, ready func(url 
 	server := &http.Server{Handler: s.handler(address), ReadHeaderTimeout: 10 * time.Second}
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(listener) }()
-	ready("http://" + address + "/?token=" + s.token)
+	// Browsers never send the part after # to a server.
+	ready("http://" + address + "/#token=" + s.token)
 	var err error
 	select {
 	case err = <-failed:
@@ -89,15 +89,16 @@ func (s *Server) handler(address string) http.Handler {
 	api.HandleFunc("GET /api/jobs/{job}/events", s.events)
 	api.HandleFunc("POST /api/jobs/{job}/kubeconfig", s.downloadGrant)
 	api.HandleFunc("POST /api/clusters/{cluster}/kubeconfig", s.downloadPipeline)
-	api.Handle("GET /", http.FileServerFS(s.Pages))
-	return s.guard(address, http.NewCrossOriginProtection().Handler(api))
+	pages := http.NewServeMux()
+	pages.Handle("/api/", s.signedIn(api))
+	pages.Handle("/", http.FileServerFS(s.Pages))
+	return guard(address, http.NewCrossOriginProtection().Handler(pages))
 }
 
-// guard keeps other websites and other users of this computer out.
-func (s *Server) guard(address string, next http.Handler) http.Handler {
+// guard keeps other websites out.
+func guard(address string, next http.Handler) http.Handler {
 	_, port, _ := net.SplitHostPort(address)
 	hosts := []string{address, "localhost:" + port}
-	cookieName := "k8s-essentials-" + port
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		// A hostile site can point its own name at 127.0.0.1, but can't change the Host header.
 		if !slices.Contains(hosts, request.Host) {
@@ -109,24 +110,20 @@ func (s *Server) guard(address string, next http.Handler) http.Handler {
 		header.Set("X-Content-Type-Options", "nosniff")
 		header.Set("Referrer-Policy", "no-referrer")
 		header.Set("Cache-Control", "no-store")
-		if s.valid(request.URL.Query().Get("token")) && request.URL.Path == "/" {
-			http.SetCookie(response, &http.Cookie{Name: cookieName, Value: s.token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode}) //nolint:gosec // The server has no TLS: it only listens on this computer.
-			// A page rather than a redirect: browsers withhold strict cookies when another program opened the link.
-			header.Set("Content-Type", "text/html; charset=utf-8")
-			header.Set("Refresh", "0; url=/")
-			return
-		}
-		cookie, err := request.Cookie(cookieName)
-		if err != nil || !s.valid(cookie.Value) {
+		next.ServeHTTP(response, request)
+	})
+}
+
+// signedIn keeps other users of this computer out. A cookie would also reach every other local server, whatever its port.
+func (s *Server) signedIn(next http.Handler) http.Handler {
+	wanted := []byte("Bearer " + s.token)
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if subtle.ConstantTimeCompare([]byte(request.Header.Get("Authorization")), wanted) != 1 {
 			http.Error(response, "Open the link that k8s-essentials ui printed in the terminal.", http.StatusUnauthorized)
 			return
 		}
 		next.ServeHTTP(response, request)
 	})
-}
-
-func (s *Server) valid(token string) bool {
-	return subtle.ConstantTimeCompare([]byte(token), []byte(s.token)) == 1
 }
 
 func respond(response http.ResponseWriter, result any, err error) {
@@ -396,6 +393,15 @@ func (s *Server) startJob(request *http.Request, do func(ctx context.Context, na
 	return started.view(), nil
 }
 
+// deployerFor also records the kubeconfig context, so that the question names the cluster that will really change.
+func (s *Server) deployerFor(name string, job *job) (deploy.Deployer, error) {
+	deployer, err := s.Deployer(name, job)
+	if err == nil {
+		job.change(func() { job.context = deployer.Cluster.Settings.Context })
+	}
+	return deployer, err
+}
+
 // apply previews the releases, or all if none is named, and installs them once confirmed.
 func (s *Server) apply(request *http.Request) (any, error) {
 	var body struct {
@@ -405,7 +411,7 @@ func (s *Server) apply(request *http.Request) (any, error) {
 		return nil, err
 	}
 	return s.startJob(request, func(ctx context.Context, name string, job *job) error {
-		deployer, err := s.Deployer(name, job)
+		deployer, err := s.deployerFor(name, job)
 		if err != nil {
 			return err
 		}
@@ -450,7 +456,7 @@ func (s *Server) changeAccess(request *http.Request) (any, error) {
 	}
 	return s.startJob(request, func(ctx context.Context, name string, job *job) error {
 		return access.Change{
-			Load:    func() (deploy.Deployer, error) { return s.Deployer(name, job) },
+			Load:    func() (deploy.Deployer, error) { return s.deployerFor(name, job) },
 			Tenant:  body.Tenant,
 			Edit:    edit,
 			Confirm: func(plan *deploy.Plan) bool { return job.confirm(ctx, plan) },
@@ -496,19 +502,13 @@ func (s *Server) events(response http.ResponseWriter, request *http.Request) {
 		respond(response, nil, unknownJob)
 		return
 	}
-	response.Header().Set("Content-Type", "text/event-stream")
+	response.Header().Set("Content-Type", "application/x-ndjson")
 	stream := http.NewResponseController(response)
 	position := 0
 	for {
-		// The state is read first: once it is final, the log that follows is complete.
-		view := job.view()
-		output, updated := job.since(position)
+		view, output, updated := job.since(position)
 		position += len(output)
-		event, err := json.Marshal(map[string]any{"job": view, "log": string(output)})
-		if err != nil {
-			return
-		}
-		if _, err := fmt.Fprintf(response, "data: %s\n\n", event); err != nil || stream.Flush() != nil {
+		if json.NewEncoder(response).Encode(map[string]any{"job": view, "log": string(output)}) != nil || stream.Flush() != nil {
 			return
 		}
 		select {

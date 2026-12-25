@@ -2,7 +2,7 @@ import { JobDialog } from "@/components/JobDialog"
 import { Loading, Notice } from "@/components/Page"
 import { Button } from "@/components/ui/button"
 import { api, type Setup } from "@/lib/api"
-import { ClusterProvider, useCluster } from "@/lib/cluster"
+import { ClusterProvider, useCluster, useDrafts } from "@/lib/cluster"
 import { useTheme } from "@/lib/theme"
 import { Access } from "@/pages/Access"
 import { Clusters } from "@/pages/Clusters"
@@ -18,6 +18,7 @@ import { useHashLocation } from "wouter/use-hash-location"
 
 export function App() {
   const { data: setup, error } = useQuery({ queryKey: ["setup"], queryFn: api.setup, staleTime: Number.POSITIVE_INFINITY })
+  const drafts = useDrafts()
   if (error) return <Failure problem={error} />
   if (!setup) return <Centered />
   return (
@@ -27,7 +28,7 @@ export function App() {
           <Clusters setup={setup} />
         </Route>
         <Route path="/:cluster" nest>
-          {({ cluster }) => <ClusterPages key={cluster} setup={setup} name={cluster ?? ""} />}
+          {({ cluster }) => <ClusterPages key={cluster} setup={setup} name={cluster ?? ""} drafts={drafts} />}
         </Route>
       </Switch>
     </Router>
@@ -42,9 +43,9 @@ function Centered() {
   )
 }
 
-function ClusterPages({ setup, name }: { setup: Setup; name: string }) {
+function ClusterPages({ setup, name, drafts }: { setup: Setup; name: string; drafts: ReturnType<typeof useDrafts> }) {
   return (
-    <ClusterProvider setup={setup} name={name} fallback={(problem) => (problem ? <Failure problem={problem} /> : <Centered />)}>
+    <ClusterProvider setup={setup} name={name} drafts={drafts} fallback={(problem) => (problem ? <Failure problem={problem} /> : <Centered />)}>
       <Shell name={name} />
     </ClusterProvider>
   )

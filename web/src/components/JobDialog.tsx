@@ -14,19 +14,27 @@ function useJob(initial: Job, onEnd: () => void) {
   const [log, setLog] = useState("")
   const ended = useEffectEvent(onEnd)
   useEffect(() => {
-    const events = new EventSource(`/api/jobs/${initial.id}/events`)
-    // A reconnect starts from the beginning again.
-    events.onopen = () => setLog("")
-    events.onmessage = (event: MessageEvent<string>) => {
-      const update = JSON.parse(event.data) as { job: Job; log: string }
-      setJob(update.job)
-      setLog((current) => current + update.log)
-      if (finished(update.job)) {
-        events.close()
-        ended()
+    const stop = new AbortController()
+    const follow = async () => {
+      while (!stop.signal.aborted) {
+        // A new connection starts from the beginning again.
+        let received = ""
+        const lost = api.follow(initial.id, stop.signal, (update) => {
+          if (stop.signal.aborted) return
+          received += update.log
+          setJob(update.job)
+          setLog(received)
+          if (finished(update.job)) {
+            stop.abort()
+            ended()
+          }
+        })
+        await lost.catch(() => undefined)
+        await new Promise((resolve) => setTimeout(resolve, 1000))
       }
     }
-    return () => events.close()
+    void follow()
+    return () => stop.abort()
   }, [initial.id])
   return { job, log, setJob }
 }
@@ -46,18 +54,17 @@ function heading(job: Job, confirmed: boolean) {
   }
 }
 
-function explanation(job: Job, context: string) {
-  if (job.state !== "confirm") return `Cluster context: ${context}`
+function explanation({ context, ...job }: Job) {
+  if (job.state !== "confirm") return context && `Cluster context: ${context}`
   if (job.releases.length === 0) return `No release changes. Applying to ${context} still updates namespaces, Secrets and the default StorageClass.`
   return `Applying to ${context} changes: ${job.releases.join(", ")}.`
 }
 
 export function JobDialog({ initial, onClose }: { initial: Job; onClose: () => void }) {
-  const { refresh, values } = useCluster()
+  const { refresh } = useCluster()
   const { job, log, setJob } = useJob(initial, () => void refresh())
   const [confirmed, setConfirmed] = useState(false)
   const [problem, setProblem] = useState("")
-  const context = String(values("cluster.yaml").context ?? "")
   const attempt = (action: Promise<unknown>) => action.catch((error: Error) => setProblem(error.message))
 
   return (
@@ -68,7 +75,7 @@ export function JobDialog({ initial, onClose }: { initial: Job; onClose: () => v
             {job.state === "running" && <LoaderCircle className="size-4 animate-spin" />}
             {heading(job, confirmed)}
           </DialogTitle>
-          <DialogDescription>{explanation(job, context)}</DialogDescription>
+          <DialogDescription>{explanation(job)}</DialogDescription>
         </DialogHeader>
         {job.problem && <Notice tone="error">{job.problem}</Notice>}
         {problem && <Notice tone="error">{problem}</Notice>}

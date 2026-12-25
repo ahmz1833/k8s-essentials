@@ -22,6 +22,25 @@ type ClusterState = {
   refresh: () => Promise<void>
 }
 
+/** Unsaved files by path. */
+type Drafts = Record<string, ConfigFile>
+
+/** Holds the unsaved files of every cluster, so that they survive a visit to another page. */
+export function useDrafts() {
+  const [drafts, setDrafts] = useState<Record<string, Drafts>>({})
+  const unsaved = Object.values(drafts).some((files) => Object.keys(files).length > 0)
+  useEffect(() => {
+    if (!unsaved) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [unsaved])
+  return {
+    draftsOf: (cluster: string) => drafts[cluster] ?? {},
+    updateDrafts: (cluster: string, next: (files: Drafts) => Drafts) => setDrafts((current) => ({ ...current, [cluster]: next(current[cluster] ?? {}) })),
+  }
+}
+
 const Context = createContext<ClusterState | null>(null)
 
 export function useCluster() {
@@ -30,18 +49,20 @@ export function useCluster() {
   return state
 }
 
-export function ClusterProvider({ setup, name, fallback, children }: { setup: Setup; name: string; fallback: (problem: Error | null) => ReactNode; children: ReactNode }) {
+type ProviderProps = {
+  setup: Setup
+  name: string
+  drafts: ReturnType<typeof useDrafts>
+  fallback: (problem: Error | null) => ReactNode
+  children: ReactNode
+}
+
+export function ClusterProvider({ setup, name, drafts: { draftsOf, updateDrafts }, fallback, children }: ProviderProps) {
   const client = useQueryClient()
   const { data: cluster, error } = useQuery({ queryKey: ["cluster", name], queryFn: () => api.cluster(name) })
-  const [drafts, setDrafts] = useState<Record<string, ConfigFile>>({})
+  const drafts = draftsOf(name)
+  const setDrafts = (next: (files: Drafts) => Drafts) => updateDrafts(name, next)
   const unsaved = Object.keys(drafts)
-
-  useEffect(() => {
-    if (unsaved.length === 0) return
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
-    window.addEventListener("beforeunload", warn)
-    return () => window.removeEventListener("beforeunload", warn)
-  }, [unsaved.length])
 
   if (!cluster) return fallback(error)
 
@@ -78,14 +99,16 @@ export function ClusterProvider({ setup, name, fallback, children }: { setup: Se
     save: async () => {
       try {
         for (const draft of Object.values(drafts)) {
-          await api.save(name, draft)
-          setDrafts(({ [draft.path]: _, ...others }) => others)
+          const { version } = await api.save(name, draft)
+          client.setQueryData<Cluster>(["cluster", name], (current) => current && { ...current, files: [...current.files.filter((file) => file.path !== draft.path), { ...draft, version }] })
+          // What was typed during the save stays unsaved.
+          setDrafts(({ [draft.path]: latest, ...others }) => (latest && latest.content !== draft.content ? { ...others, [draft.path]: { ...latest, version } } : others))
         }
       } finally {
         await refresh()
       }
     },
-    discard: () => setDrafts({}),
+    discard: () => setDrafts(() => ({})),
     remove: async (path) => {
       const file = saved(path)
       if (file) await api.remove(name, file)
@@ -95,7 +118,7 @@ export function ClusterProvider({ setup, name, fallback, children }: { setup: Se
     job: cluster.job,
     run: async (start) => {
       const job = await start()
-      client.setQueryData(["cluster", name], { ...cluster, job })
+      client.setQueryData<Cluster>(["cluster", name], (current) => current && { ...current, job })
     },
     refresh,
   }

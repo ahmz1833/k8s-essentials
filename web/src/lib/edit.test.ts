@@ -18,6 +18,20 @@ describe("edit", () => {
     expect(edit(file, ["hosts", 0], "b.example.com")).toBe(file.replace("a.example.com", "b.example.com"))
   })
 
+  it("keeps the comments of what it changes", () => {
+    expect(edit("a: 1 # why\n", ["a"], 2)).toBe("a: 2 # why\n")
+    expect(edit("a:\n  - x # one\n  - z # two\n", ["a"], ["x", "z", "new"])).toBe("a:\n  - x # one\n  - z # two\n  - new\n")
+    expect(edit("a:\n  - x # one\n  - z # two\n", ["a"], ["z"])).toBe("a:\n  - z # two\n")
+    expect(edit("a:\n  b: 1 # why\n  c: 2\n", ["a"], { b: 3 })).toBe("a:\n  b: 3 # why\n")
+  })
+
+  it("copes with aliases", () => {
+    const shared = "a: &size 1Gi # why\nb: *size\n"
+    expect(edit(shared, ["b"], "2Gi")).toBe("a: &size 1Gi # why\nb: 2Gi\n")
+    expect(read(edit(shared, ["a"], undefined)).values).toEqual({ b: "1Gi" })
+    expect(read(edit("a: &x {c: 1}\nb: *x\n", ["b", "c"], 2)).values).toEqual({ a: { c: 1 }, b: { c: 2 } })
+  })
+
   it("keeps the file's own indentation", () => {
     for (const own of ["a:\n    b: 1\n    c: 3\n", "a:\n  b: 1\nlist:\n- x\n"]) {
       expect(edit(own, ["a", "b"], 2)).toBe(own.replace("1", "2"))

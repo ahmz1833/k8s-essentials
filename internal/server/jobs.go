@@ -29,7 +29,9 @@ type job struct {
 
 	mutex    sync.Mutex
 	log      []byte
+	context  string
 	state    string
+	declined bool
 	problem  string
 	releases []string
 	grants   map[string][]byte
@@ -42,6 +44,7 @@ type job struct {
 type jobView struct {
 	ID       string   `json:"id"`
 	Cluster  string   `json:"cluster"`
+	Context  string   `json:"context"`
 	State    string   `json:"state"`
 	Problem  string   `json:"problem,omitempty"`
 	Releases []string `json:"releases"`
@@ -127,7 +130,7 @@ func (j *job) Write(output []byte) (int, error) {
 func (j *job) finish(ctx context.Context, err error) {
 	j.change(func() {
 		switch {
-		case err == nil && j.state != stateCancelled:
+		case err == nil && !j.declined:
 			j.state = stateDone
 		case err != nil && ctx.Err() == nil:
 			j.state, j.problem = stateFailed, err.Error()
@@ -154,12 +157,8 @@ func (j *job) confirm(ctx context.Context, plan *deploy.Plan) bool {
 	case <-ctx.Done():
 	case <-time.After(confirmTimeout):
 	}
-	j.change(func() {
-		j.state = stateRunning
-		if !accepted {
-			j.state = stateCancelled
-		}
-	})
+	// A declined job still runs until it has undone its edits.
+	j.change(func() { j.state, j.declined = stateRunning, !accepted })
 	return accepted
 }
 
@@ -194,18 +193,22 @@ func (j *job) take(identity string) []byte {
 func (j *job) view() jobView {
 	j.mutex.Lock()
 	defer j.mutex.Unlock()
-	view := jobView{ID: j.ID, Cluster: j.Cluster, State: j.state, Problem: j.problem, Releases: j.releases, Kubeconfigs: []string{}}
+	return j.viewLocked()
+}
+
+func (j *job) viewLocked() jobView {
+	view := jobView{ID: j.ID, Cluster: j.Cluster, Context: j.context, State: j.state, Problem: j.problem, Releases: j.releases, Kubeconfigs: []string{}}
 	for identity := range j.grants {
 		view.Kubeconfigs = append(view.Kubeconfigs, identity)
 	}
 	return view
 }
 
-// since returns the log after a position, and a channel that closes at the next change.
-func (j *job) since(position int) ([]byte, <-chan struct{}) {
+// since returns the state, the log after a position, and a channel that closes at the next change.
+func (j *job) since(position int) (jobView, []byte, <-chan struct{}) {
 	j.mutex.Lock()
 	defer j.mutex.Unlock()
-	return j.log[min(position, len(j.log)):], j.updated
+	return j.viewLocked(), j.log[min(position, len(j.log)):], j.updated
 }
 
 var _ io.Writer = (*job)(nil)

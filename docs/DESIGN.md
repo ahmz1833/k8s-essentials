@@ -165,7 +165,7 @@ Tenants are expected to be teams you know, not hostile strangers:
 
 ## Local UI
 
-The UI is a React app served by the same Go binary, with no database. It listens only on `127.0.0.1` and requires a session token, because it acts with your cluster credentials.
+The UI is a React app served by the same Go binary, with no database. It listens only on `127.0.0.1` and requires a session token, because it acts with your cluster credentials. The page sends it in a header: a cookie would reach every server on `127.0.0.1`, whatever its port.
 
 - **Discovery:** operators come from `catalog/operators/`, starter templates from `examples/` and clusters from `clusters/`.
 - **Editing:** every config opens as a form or as YAML in Monaco, kept in sync. Form edits preserve comments.

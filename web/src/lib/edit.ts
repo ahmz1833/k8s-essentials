@@ -1,4 +1,4 @@
-import { type Document, isCollection, isMap, isScalar, parse, parseDocument, stringify, YAMLMap } from "yaml"
+import { type Document, isCollection, isMap, isNode, isScalar, isSeq, type Node, parse, parseDocument, stringify, visit, YAMLMap } from "yaml"
 import { isMap as isPlainMap, type Value, type Values } from "./schema"
 
 export type Path = (string | number)[]
@@ -15,18 +15,60 @@ export function read(content: string): { values: Values; error?: string } {
 
 /** Changes one setting and keeps comments, order and style. Undefined removes the setting. */
 export function edit(content: string, path: Path, value: Value | undefined): string {
-  const document = parseDocument(content)
+  try {
+    return change(parseDocument(content), content, path, value)
+  } catch {
+    // Another setting refers to this one with an alias, so each gets its own copy.
+    return change(withoutAliases(parseDocument(content)), content, path, value)
+  }
+}
+
+function change(document: Document, content: string, path: Path, value: Value | undefined): string {
   if (!isMap(document.contents)) document.contents = document.createNode({}) as unknown as typeof document.contents
   const root = document.contents as unknown as YAMLMap
   if (value === undefined) {
     remove(document, path)
   } else {
     prepare(document, path)
-    document.setIn(path, document.createNode(value))
+    document.setIn(path, updated(document, document.getIn(path, true), value))
   }
   if (root.items.length > 0 && !content.trimStart().startsWith("{")) root.flow = false
   if (root.items.length === 0 && !document.commentBefore && !root.comment) return ""
   return document.toString({ lineWidth: 0, flowCollectionPadding: false, ...styleOf(content) })
+}
+
+/** Reuses the nodes that are already there, because they hold the comments. */
+function updated(document: Document, node: unknown, value: Value): Node {
+  if (isScalar(node) && (value === null || typeof value !== "object")) {
+    node.value = value
+    return node
+  }
+  if (isMap(node) && isPlainMap(value)) {
+    for (const key of Object.keys(node.toJS(document) as Values)) if (!(key in value)) node.delete(key)
+    for (const [key, item] of Object.entries(value)) node.set(key, updated(document, node.get(key, true), item))
+    return node
+  }
+  if (isSeq(node) && Array.isArray(value)) {
+    const old = node.items.map((item) => ({ item, text: JSON.stringify(isNode(item) ? item.toJS(document) : item) }))
+    const sameLength = old.length === value.length
+    node.items = value.map((item, index) => {
+      if (sameLength) return updated(document, old[index]?.item, item)
+      const same = old.findIndex(({ text }) => text === JSON.stringify(item))
+      return same < 0 ? document.createNode(item) : old.splice(same, 1)[0]?.item
+    })
+    return node
+  }
+  return document.createNode(value)
+}
+
+function withoutAliases(document: Document) {
+  visit(document, { Alias: (_, alias) => alias.resolve(document)?.clone() as Node | undefined })
+  visit(document, {
+    Node: (_, node) => {
+      if ("anchor" in node) delete node.anchor
+    },
+  })
+  return document
 }
 
 function remove(document: Document, path: Path) {

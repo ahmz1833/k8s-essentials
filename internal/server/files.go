@@ -73,6 +73,10 @@ func writeConfig(dir, name, content, version string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
 		return "", err
 	}
+	// A file shared through a link stays shared.
+	if real, err := filepath.EvalSymlinks(target); err == nil {
+		target = real
+	}
 	temporary, err := os.CreateTemp(filepath.Dir(target), ".save-*")
 	if err != nil {
 		return "", err
@@ -119,9 +123,6 @@ func createCluster(examples, clusters, name, example, kubeContext string) error 
 		return badRequest("use letters, digits, dots and dashes in the name")
 	}
 	dir := filepath.Join(clusters, name)
-	if _, err := os.Lstat(dir); err == nil {
-		return conflict("a cluster named %s already exists", name)
-	}
 	files := []file{{Path: "cluster.yaml", Content: "{}\n"}}
 	if example != "" {
 		if !clusterName.MatchString(example) {
@@ -135,6 +136,21 @@ func createCluster(examples, clusters, name, example, kubeContext string) error 
 			return badRequest("unknown example %s", example)
 		}
 	}
+	if err := os.MkdirAll(clusters, 0o750); err != nil {
+		return err
+	}
+	if err := os.Mkdir(dir, 0o750); errors.Is(err, fs.ErrExist) {
+		return conflict("a cluster named %s already exists", name)
+	} else if err != nil {
+		return err
+	}
+	if err := fillCluster(dir, files, kubeContext); err != nil {
+		return errors.Join(err, os.RemoveAll(dir))
+	}
+	return nil
+}
+
+func fillCluster(dir string, files []file, kubeContext string) error {
 	for _, file := range files {
 		if file.Path == "cluster.yaml" {
 			content, err := setContext(file.Content, kubeContext)
@@ -144,7 +160,7 @@ func createCluster(examples, clusters, name, example, kubeContext string) error 
 			file.Content = content
 		}
 		if _, err := writeConfig(dir, file.Path, file.Content, ""); err != nil {
-			return errors.Join(err, os.RemoveAll(dir))
+			return err
 		}
 	}
 	return nil
