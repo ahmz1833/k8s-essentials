@@ -1,0 +1,80 @@
+suite: tenant
+release: {name: tenant-red, namespace: k8s-essentials}
+values: [values.yaml]
+tests:
+  - it: gives a namespace its own limits on top of the shared ones
+    template: templates/namespaces.yaml
+    documentIndex: 1
+    asserts:
+      - equal: {path: spec.hard.pods, value: "5"}
+      - equal: {path: 'spec.hard["requests.cpu"]', value: "4"}
+      - equal: {path: 'spec.hard["local-path.storageclass.storage.k8s.io/requests.storage"]', value: "0"}
+  - it: does not leak one namespace's limits into the next
+    template: templates/namespaces.yaml
+    documentIndex: 4
+    asserts:
+      - equal: {path: metadata.namespace, value: red-two}
+      - equal: {path: spec.hard.pods, value: "50"}
+  - it: keeps the namespace, its isolation and its database when uninstalled
+    set: {postgres.enabled: true}
+    asserts:
+      - equal: {path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep}
+        template: templates/namespaces.yaml
+        documentIndex: 0
+      - equal: {path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep}
+        template: templates/network-policies.yaml
+        documentIndex: 0
+      - equal: {path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep}
+        template: templates/postgres.yaml
+        documentIndex: 0
+    templates: [templates/namespaces.yaml, templates/network-policies.yaml, templates/postgres.yaml]
+
+  - it: leaves the pods of the cluster out of internet access
+    template: templates/network-policies.yaml
+    documentIndex: 0
+    asserts:
+      - equal: {path: "spec.egress[0].to[3].ipBlock", value: {cidr: 0.0.0.0/0, except: [10.42.0.0/16]}}
+      - equal: {path: "spec.egress[0].to[4].ipBlock", value: {cidr: "::/0", except: ["fd42::/56"]}}
+
+  - it: binds each identity to its own role
+    template: templates/access.yaml
+    asserts:
+      - equal: {path: "subjects[*].name", value: ann@example.com-aaaaaa}
+        documentSelector: {path: metadata.name, value: tenant-editor, matchMany: true}
+      - equal: {path: "subjects[*].name", value: bob@example.com-bbbbbb}
+        documentSelector: {path: metadata.name, value: tenant-viewer, matchMany: true}
+      - equal: {path: "subjects[0]", value: {kind: ServiceAccount, name: red-gitlab-cccccc, namespace: ci-identities}}
+        documentSelector: {path: metadata.name, value: tenant-deployer, matchMany: true}
+  - it: never binds a role to a group
+    template: templates/access.yaml
+    set: {monitoring.dedicated: true}
+    asserts:
+      - notEqual: {path: "subjects[*].kind", value: Group}
+        documentSelector: {path: kind, value: RoleBinding, matchMany: true}
+
+  - it: puts nothing in an ops namespace unless monitoring is dedicated
+    templates: [templates/monitoring.yaml, templates/grafana.yaml]
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: keeps other tenants' metrics out of dedicated monitoring
+    template: templates/monitoring.yaml
+    documentSelector: {path: kind, value: VMAgent}
+    set: {monitoring.dedicated: true}
+    asserts:
+      - matchRegex: {path: spec.inlineScrapeConfig, pattern: "regex: red-ops\\|red-one\\|red-two"}
+      - equal: {path: spec.serviceScrapeNamespaceSelector.matchLabels, value: {k8s-essentials.io/tenant: red}}
+      - equal: {path: spec.ignoreNamespaceSelectors, value: true}
+
+  - it: runs the database in the first namespace and rebuilds lost copies
+    template: templates/postgres.yaml
+    documentIndex: 0
+    set: {postgres.enabled: true}
+    asserts:
+      - equal: {path: metadata.namespace, value: red-one}
+      - equal: {path: spec.nodeMaintenanceWindow, value: {inProgress: true, reusePVC: false}}
+      - equal: {path: spec.storage.storageClass, value: longhorn-local}
+
+  - it: needs a destination for dedicated logs
+    set: {logging.dedicated: true}
+    asserts:
+      - failedTemplate: {errorPattern: "/logging/output"}

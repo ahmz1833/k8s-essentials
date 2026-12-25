@@ -73,7 +73,7 @@ func (d Deployer) Plan(ctx context.Context, only []string) (*Plan, error) {
 		}
 		release.Status = installed[release.Namespace+"/"+release.Name]
 		if !release.Enabled {
-			if release.Status != "" {
+			if release.Status != "" && !release.External {
 				d.note("%s is disabled but still installed. To remove it: helm uninstall %s -n %s --kube-context %s",
 					release.Name, release.Name, release.Namespace, d.Cluster.Settings.Context)
 			}
@@ -93,10 +93,39 @@ func (d Deployer) Plan(ctx context.Context, only []string) (*Plan, error) {
 		}
 		plan.Releases = append(plan.Releases, release)
 	}
+	if len(only) > 0 {
+		missing, err := d.missingRequirements(ctx, plan.Releases, only, installed)
+		if err != nil {
+			return nil, err
+		}
+		problems = append(problems, missing...)
+	}
 	if err := errors.Join(problems...); err != nil {
 		return nil, err
 	}
 	return plan, d.fetchCharts(ctx, plan.Releases)
+}
+
+// missingRequirements finds what a partial install would need but neither installs nor finds in the cluster.
+func (d Deployer) missingRequirements(ctx context.Context, picked []cluster.Release, only []string, installed map[string]string) ([]error, error) {
+	var problems []error
+	for _, needed := range d.Cluster.Releases {
+		if needed.External || slices.Contains(only, needed.Name) || installed[needed.Namespace+"/"+needed.Name] == "deployed" {
+			continue
+		}
+		user := slices.IndexFunc(picked, func(r cluster.Release) bool { return slices.Contains(r.Requires, needed.Name) })
+		if user < 0 {
+			continue
+		}
+		shipped, err := d.preinstalled(ctx, needed)
+		if err != nil {
+			return nil, err
+		}
+		if !shipped {
+			problems = append(problems, fmt.Errorf("%s needs %s, which is not installed: add --only %s", picked[user].Name, needed.Name, needed.Name))
+		}
+	}
+	return problems, nil
 }
 
 // Diff shows what would change and returns a plan of only the releases that need it.
@@ -199,21 +228,47 @@ func (d Deployer) applyNamespaces(ctx context.Context) error {
 
 func (d Deployer) namespaces() ([]byte, error) {
 	namespaces := []map[string]any{}
+	// Releases can share a namespace, and one of them may need it privileged.
+	labels := map[string]map[string]string{}
 	for _, release := range d.Cluster.Releases {
 		if !release.Enabled {
 			continue
 		}
-		labels := map[string]string{}
-		if release.Privileged {
-			labels["pod-security.kubernetes.io/enforce"] = "privileged"
+		if labels[release.Namespace] == nil {
+			labels[release.Namespace] = map[string]string{}
+			namespaces = append(namespaces, map[string]any{
+				"apiVersion": "v1",
+				"kind":       "Namespace",
+				"metadata":   map[string]any{"name": release.Namespace, "labels": labels[release.Namespace]},
+			})
 		}
-		namespaces = append(namespaces, map[string]any{
-			"apiVersion": "v1",
-			"kind":       "Namespace",
-			"metadata":   map[string]any{"name": release.Namespace, "labels": labels},
-		})
+		if release.Privileged {
+			labels[release.Namespace]["pod-security.kubernetes.io/enforce"] = "privileged"
+		}
+		for _, name := range release.TenantNamespaces {
+			namespaces = append(namespaces, tenantNamespace(name, release))
+		}
 	}
 	return json.Marshal(map[string]any{"apiVersion": "v1", "kind": "List", "items": namespaces})
+}
+
+// tenantNamespace marks the namespace as Helm's, or the tenant chart would refuse to manage it.
+func tenantNamespace(name string, release cluster.Release) map[string]any {
+	return map[string]any{
+		"apiVersion": "v1",
+		"kind":       "Namespace",
+		"metadata": map[string]any{
+			"name": name,
+			"labels": map[string]string{
+				"app.kubernetes.io/managed-by": "Helm",
+				"k8s-essentials.io/tenant":     release.Tenant,
+			},
+			"annotations": map[string]string{
+				"meta.helm.sh/release-name":      release.Name,
+				"meta.helm.sh/release-namespace": release.Namespace,
+			},
+		},
+	}
 }
 
 func (d Deployer) applySecrets(ctx context.Context) error {

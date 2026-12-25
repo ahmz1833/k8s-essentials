@@ -1,0 +1,12 @@
+- {operator: cert-manager, when: {certificates.enabled: true}}
+- {operator: victoria-metrics-operator, when: {metrics.enabled: true}}
+- {operator: logging-operator, when: {logging.enabled: true}}
+- operator: victoria-logs
+  when:
+    logging.enabled: true
+    logging.output: {}
+    logging.victoriaLogsUrl: http://victoria-logs.victoria-logs.svc:9428
+- {operator: longhorn, when: {longhornLocal.enabled: true}}
+- {operator: cloudnative-pg, when: {juicefsDatabase.enabled: true}}
+- platform: longhornLocal.enabled
+  when: {juicefsDatabase.enabled: true, juicefsDatabase.storageClassName: longhorn-local}

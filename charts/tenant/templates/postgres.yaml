@@ -1,0 +1,52 @@
+{{- if .Values.postgres.enabled }}
+{{- $namespace := (first .Values.namespaces).name }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres
+  namespace: {{ $namespace }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  {{- with .Values.postgres.image }}
+  imageName: {{ . }}
+  {{- end }}
+  instances: {{ .Values.postgres.instances }}
+  storage:
+    size: {{ .Values.postgres.size }}
+    {{- with .Values.postgres.storageClassName }}
+    storageClass: {{ . }}
+    {{- end }}
+  resources:
+    {{- toYaml .Values.postgres.resources | nindent 4 }}
+  affinity:
+    podAntiAffinityType: required
+  # By default a lost volume is waited for forever; this clones a new copy on another node.
+  # A single instance has nothing to clone, so it keeps its volume.
+  nodeMaintenanceWindow:
+    inProgress: true
+    reusePVC: {{ lt (int .Values.postgres.instances) 2 }}
+  {{- if gt (int .Values.postgres.instances) 1 }}
+  postgresql:
+    synchronous:
+      method: any
+      number: 1
+  {{- end }}
+  bootstrap:
+    initdb:
+      database: app
+      owner: app
+{{- if .Values.postgres.scrape }}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: postgres
+  namespace: {{ $namespace }}
+spec:
+  selector:
+    matchLabels: {cnpg.io/cluster: postgres, cnpg.io/podRole: instance}
+  podMetricsEndpoints:
+    - port: metrics
+{{- end }}
+{{- end }}

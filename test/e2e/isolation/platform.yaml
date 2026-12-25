@@ -1,0 +1,3 @@
+metrics: {enabled: false}
+grafana: {enabled: false}
+logging: {enabled: false}

@@ -1,0 +1,72 @@
+name: ""
+namespaces: []
+domains: []
+
+users: []
+pipelines: []
+
+podSecurity: baseline
+
+quota:
+  requests.cpu: "4"
+  requests.memory: 8Gi
+  limits.cpu: "8"
+  limits.memory: 16Gi
+  pods: "50"
+  requests.storage: 50Gi
+  local-path.storageclass.storage.k8s.io/requests.storage: "0"
+  services.nodeports: "0"
+  services.loadbalancers: "0"
+
+containerDefaults:
+  requests: {cpu: 50m, memory: 128Mi}
+  limits: {cpu: 500m, memory: 512Mi}
+
+network:
+  podCIDRs: []
+  blockedCIDRs: []
+  ingressController:
+    # k3s runs its own Traefik in kube-system.
+    namespaces: [traefik, kube-system]
+    podLabels: {app.kubernetes.io/name: traefik}
+  platformNamespaces: [k8s-essentials, victoria-metrics, cnpg-system]
+
+issuer:
+  enabled: false
+  name: letsencrypt
+  email: ""
+  server: https://acme-v02.api.letsencrypt.org/directory
+  solvers: []
+
+logging:
+  dedicated: false
+  output: {}
+
+monitoring:
+  dedicated: false
+  retentionPeriod: 14d
+  replicationFactor: 1
+  storage:
+    replicas: 1
+    size: 10Gi
+    storageClassName: ""
+  alertmanagerConfigSecret: ""
+  grafana:
+    image: docker.io/grafana/grafana:13.4.1
+    host: ""
+    ingressClassName: traefik
+    clusterIssuer: ""
+    storage:
+      size: 1Gi
+      storageClassName: ""
+
+postgres:
+  enabled: false
+  image: ""
+  instances: 3
+  size: 10Gi
+  storageClassName: longhorn-local
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {cpu: "1", memory: 1Gi}
+  scrape: true

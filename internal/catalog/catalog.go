@@ -23,7 +23,7 @@ type Operator struct {
 	Chart         Chart          `json:"chart"`
 	Namespace     string         `json:"namespace"`
 	Privileged    bool           `json:"privileged,omitempty"`
-	After         []string       `json:"after,omitempty"`
+	Requires      []string       `json:"requires,omitempty"`
 	Preinstalled  *ObjectRef     `json:"preinstalled,omitempty"`
 	Values        map[string]any `json:"values,omitempty"`
 	Schema        map[string]any `json:"schema"`
@@ -112,13 +112,18 @@ func (o Operator) Validate() error {
 
 func installOrder(operators []Operator) ([]Operator, error) {
 	known := map[string]bool{}
+	storage := map[string]bool{}
 	for _, operator := range operators {
 		known[operator.Name] = true
+		storage[operator.Name] = operator.Category == "storage"
 	}
 	for _, operator := range operators {
-		for _, name := range operator.After {
+		for _, name := range operator.Requires {
 			if !known[name] {
-				return nil, fmt.Errorf("%s: after lists unknown operator %q", operator.Name, name)
+				return nil, fmt.Errorf("%s requires the unknown operator %q", operator.Name, name)
+			}
+			if storage[operator.Name] && !storage[name] {
+				return nil, fmt.Errorf("%s can't require %s, because storage is installed first", operator.Name, name)
 			}
 		}
 	}
@@ -128,13 +133,13 @@ func installOrder(operators []Operator) ([]Operator, error) {
 	for len(ordered) < len(operators) {
 		before := len(ordered)
 		for _, operator := range operators {
-			if !placed[operator.Name] && allPlaced(operator.After, placed) {
+			if !placed[operator.Name] && allPlaced(operator.Requires, placed) {
 				placed[operator.Name] = true
 				ordered = append(ordered, operator)
 			}
 		}
 		if len(ordered) == before {
-			return nil, errors.New("operators wait for each other: check their after lists")
+			return nil, errors.New("operators require each other in a circle")
 		}
 	}
 	return ordered, nil

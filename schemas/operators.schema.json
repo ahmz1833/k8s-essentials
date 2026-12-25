@@ -7,10 +7,16 @@
     "type": "object",
     "additionalProperties": false,
     "required": ["enabled"],
+    "not": { "properties": { "enabled": { "const": true }, "external": { "const": true } }, "required": ["external"] },
     "properties": {
       "enabled": {
         "type": "boolean",
         "title": "Enabled"
+      },
+      "external": {
+        "type": "boolean",
+        "title": "Installed by other means",
+        "description": "Satisfies features that need this operator, without installing it."
       },
       "version": {
         "type": "string",

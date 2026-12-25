@@ -1,0 +1,43 @@
+{{- range .Values.namespaces }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .name }}
+  labels:
+    k8s-essentials.io/tenant: {{ $.Values.name }}
+    {{- if $.Values.monitoring.dedicated }}
+    k8s-essentials.io/monitoring: dedicated
+    {{- end }}
+    {{- if $.Values.logging.dedicated }}
+    k8s-essentials.io/logging: dedicated
+    {{- end }}
+    pod-security.kubernetes.io/enforce: {{ $.Values.podSecurity }}
+    pod-security.kubernetes.io/warn: restricted
+  annotations:
+    k8s-essentials.io/domains: {{ join "," $.Values.domains | quote }}
+    helm.sh/resource-policy: keep
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: tenant
+  namespace: {{ .name }}
+spec:
+  hard:
+    {{- toYaml (mergeOverwrite (deepCopy $.Values.quota) (.quota | default dict)) | nindent 4 }}
+---
+# A quota on CPU and memory rejects containers that set none, so these fill them in.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: tenant
+  namespace: {{ .name }}
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        {{- toYaml $.Values.containerDefaults.requests | nindent 8 }}
+      default:
+        {{- toYaml $.Values.containerDefaults.limits | nindent 8 }}
+{{- end }}

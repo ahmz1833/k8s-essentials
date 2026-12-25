@@ -1,0 +1,27 @@
+- job_name: cadvisor
+  scheme: https
+  metrics_path: /metrics/cadvisor
+  honor_timestamps: false
+  tls_config:
+    # Most distributions give kubelets self-signed certificates.
+    insecure_skip_verify: true
+  bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+  kubernetes_sd_configs:
+    - role: node
+  relabel_configs:
+    - source_labels: [__meta_kubernetes_node_name]
+      target_label: node
+  metric_relabel_configs: &own_namespaces
+    - source_labels: [namespace]
+      regex: OWN_NAMESPACES
+      action: keep
+- job_name: kube-state-metrics
+  honor_labels: true
+  kubernetes_sd_configs:
+    - role: endpointslice
+      namespaces: {names: [kube-state-metrics]}
+  relabel_configs:
+    - source_labels: [__meta_kubernetes_endpointslice_port_name]
+      regex: http
+      action: keep
+  metric_relabel_configs: *own_namespaces

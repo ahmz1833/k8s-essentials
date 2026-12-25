@@ -1,0 +1,5 @@
+# Central monitoring and logging, with a database.
+namespaces:
+  - name: alpha
+domains: [alpha.example.com]
+postgres: {enabled: true}

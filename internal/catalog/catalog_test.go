@@ -17,7 +17,7 @@ func TestRepositoryCatalogIsValid(t *testing.T) {
 
 func TestOperatorsInstallAfterTheirDependencies(t *testing.T) {
 	operators, err := Load(repository(t, map[string]string{
-		"app":  entry("app", "after: [base]"),
+		"app":  entry("app", "requires: [base]"),
 		"base": entry("base", ""),
 	}))
 	if err != nil {
@@ -37,11 +37,15 @@ func TestInvalidEntriesAreRejected(t *testing.T) {
 		"unknown field":          {map[string]string{"app": entry("app", "colour: red")}, "colour"},
 		"version range":          {map[string]string{"app": strings.Replace(entry("app", ""), "1.2.3", "^1.2", 1)}, "/chart/version"},
 		"values break schema":    {map[string]string{"app": entry("app", "values: {replicas: many}")}, "default values"},
-		"unknown dependency":     {map[string]string{"app": entry("app", "after: [ghost]")}, "ghost"},
+		"unknown dependency":     {map[string]string{"app": entry("app", "requires: [ghost]")}, "ghost"},
 		"dependency cycle": {map[string]string{
-			"a": entry("a", "after: [b]"),
-			"b": entry("b", "after: [a]"),
-		}, "wait for each other"},
+			"a": entry("a", "requires: [b]"),
+			"b": entry("b", "requires: [a]"),
+		}, "in a circle"},
+		"storage after others": {map[string]string{
+			"disk": strings.Replace(entry("disk", "requires: [app]"), "category: core", "category: storage", 1),
+			"app":  entry("app", ""),
+		}, "storage is installed first"},
 		"empty catalog": {nil, "no operators found"},
 	}
 	for name, test := range tests {

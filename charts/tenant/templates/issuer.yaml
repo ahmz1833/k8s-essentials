@@ -1,0 +1,20 @@
+{{- if .Values.issuer.enabled }}
+{{- range .Values.namespaces }}
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $.Values.issuer.name }}
+  namespace: {{ .name }}
+spec:
+  acme:
+    {{- with $.Values.issuer.email }}
+    email: {{ . }}
+    {{- end }}
+    server: {{ $.Values.issuer.server }}
+    privateKeySecretRef:
+      name: {{ $.Values.issuer.name }}-account
+    solvers:
+      {{- toYaml $.Values.issuer.solvers | nindent 6 }}
+{{- end }}
+{{- end }}

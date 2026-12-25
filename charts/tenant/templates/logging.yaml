@@ -1,0 +1,22 @@
+{{- if .Values.logging.dedicated }}
+{{- range .Values.namespaces }}
+---
+apiVersion: logging.banzaicloud.io/v1beta1
+kind: Output
+metadata:
+  name: tenant
+  namespace: {{ .name }}
+spec:
+  {{- toYaml $.Values.logging.output | nindent 2 }}
+---
+apiVersion: logging.banzaicloud.io/v1beta1
+kind: Flow
+metadata:
+  name: tenant
+  namespace: {{ .name }}
+spec:
+  match:
+    - select: {}
+  localOutputRefs: [tenant]
+{{- end }}
+{{- end }}

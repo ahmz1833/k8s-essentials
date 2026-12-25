@@ -1,0 +1,3 @@
+traefik:
+  enabled: true
+  values: {deployment: {replicas: 1}, service: {spec: {type: ClusterIP}}}

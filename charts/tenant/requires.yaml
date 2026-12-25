@@ -1,0 +1,9 @@
+- {platform: tenancy.enabled}
+- {operator: cert-manager, when: {issuer.enabled: true}}
+- {operator: logging-operator, when: {logging.dedicated: true}}
+- {platform: logging.enabled, when: {logging.dedicated: true}}
+- {operator: victoria-metrics-operator, when: {monitoring.dedicated: true}}
+- {operator: cloudnative-pg, when: {postgres.enabled: true}}
+- {operator: victoria-metrics-operator, when: {postgres.enabled: true, postgres.scrape: true}}
+- platform: longhornLocal.enabled
+  when: {postgres.enabled: true, postgres.storageClassName: longhorn-local}

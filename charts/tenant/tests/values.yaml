@@ -1,0 +1,8 @@
+name: red
+namespaces: [{name: red-one, quota: {pods: "5"}}, {name: red-two}]
+domains: [red.example.com, red.example.org]
+network: {podCIDRs: [10.42.0.0/16, "fd42::/56"]}
+users:
+  - {identity: ann@example.com-aaaaaa, role: editor}
+  - {identity: bob@example.com-bbbbbb, role: viewer}
+pipelines: [gitlab-cccccc]

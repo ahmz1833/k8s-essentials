@@ -10,7 +10,7 @@ chart:
   name: arvancloud-webhook
   version: 1.0.2
 namespace: cert-manager
-after: [cert-manager]
+requires: [cert-manager]
 values:
   fullnameOverride: cert-manager-webhook-arvancloud
 schema:

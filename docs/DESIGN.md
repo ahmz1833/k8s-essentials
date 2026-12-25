@@ -9,6 +9,18 @@ This describes the design that v0.1.0 is being built to. The [roadmap](../README
 - **Local only.** The tool uses your kubeconfig contexts and installs no controller of its own.
 - **Any conformant cluster.** Only standard Kubernetes APIs are used. The reference setups are vanilla Kubernetes with Calico and k3s with Flannel, both on Kubernetes 1.30 or newer.
 
+## Order and dependencies
+
+Releases install in this order, each waiting until the one before is ready: storage operators, other operators, the platform, then tenants. If one fails, nothing after it is touched.
+
+- A catalog entry names the operators it `requires`; they are installed first.
+- Each chart has a `requires.yaml` that maps its features to the operators and platform features they need.
+- Everything missing is reported together, before the cluster is changed. `external: true` marks an operator that was installed by other means.
+- `--only` refuses a release whose dependencies are neither selected nor installed.
+- Secrets are created before the releases that read them, including those in tenant namespaces.
+
+JuiceFS is the one exception. Its driver is installed with the other storage, but its volumes mount only once the platform has started the metadata database. Kubernetes keeps retrying until then.
+
 ## Decisions
 
 | Topic | Decision | Reason |
@@ -64,7 +76,7 @@ A cluster can combine several classes, so each workload gets the storage it need
 | `local-path` | No | No | Workloads that replicate their data, or can lose it |
 
 - JuiceFS checks usage every few seconds, so a volume written from several nodes can briefly exceed its quota.
-- JuiceFS keeps its metadata in a PostgreSQL cluster built as described under [PostgreSQL](#postgresql). It also saves a copy to its bucket every hour, so losing the whole database loses up to an hour of changes. Above one million files it stops unless `backup-meta` is raised.
+- JuiceFS keeps its metadata in a PostgreSQL cluster built as described under [PostgreSQL](#postgresql). It also saves a copy to its bucket about every hour, so losing the whole database loses about an hour of changes. The interval is 61 minutes, because at 60 or less JuiceFS stops above one million files.
 - Data is replicated once, by the application or by Longhorn, never by both. The platform chart creates `longhorn-local` for the first case.
 - `vmstorage` can use `local-path` when `replicationFactor` is 2 or more, because VictoriaMetrics keeps the copies.
 - The tool makes `defaultStorageClass` the only default. k3s may restore its own default when it restarts, so the overview warns when a cluster has two.
@@ -96,17 +108,15 @@ Every persistent workload in this chart and the tenant chart has a `storageClass
 
 ## Layer 3: tenant
 
-One chart, installed once per tenant, for one or more namespaces. Each service is either central or dedicated:
+One chart, installed once per tenant, for one or more namespaces. The tool rejects two tenants that claim the same namespace or overlapping domains. Each service is either central or dedicated:
 
 | Service | Central | Dedicated |
 |---|---|---|
 | Certificates | Platform `ClusterIssuer` | `Issuer` in a tenant namespace, with the tenant's own DNS API key |
-| Metrics | Platform `VMAgent` and `VMCluster` | Own `VMAgent` and `VMCluster` |
-| Grafana | Platform Grafana | Own Grafana |
-| Alerting | Platform `VMAlert` and `VMAlertmanager` | Own `VMAlert` and `VMAlertmanager` |
+| Metrics, alerts and Grafana | Platform instances | Own `VMAgent`, `VMCluster`, `VMAlert`, `VMAlertmanager` and Grafana |
 | Logs | Platform `ClusterFlow` | `Flow` and `Output` in each tenant namespace |
 
-Dedicated monitoring runs in `<tenant>-ops`, which exists only when needed. `Issuer`, `Flow` and `Output` work only in their own namespace, so they stay with the workloads. Tenants can therefore read the DNS token of a dedicated `Issuer`.
+Dedicated monitoring runs in `<tenant>-ops`, which exists only when needed. It is a single switch, because a tenant's Grafana or alerts reading central metrics would see every tenant. It also collects the container metrics of its own namespaces, and lets the tenant write its own alert rules. `Issuer`, `Flow` and `Output` work only in their own namespace, so they stay with the workloads. Tenants can therefore read the DNS token of a dedicated `Issuer`.
 
 ### Tenant PostgreSQL
 
@@ -116,15 +126,15 @@ No backup is configured by default, because replication and backup are separate 
 
 ### Isolation
 
-- **Network:** namespaces of one tenant share the `k8s-essentials.io/tenant` label and can reach each other. Traffic from other namespaces is denied, apart from ingress, monitoring and the PostgreSQL operator.
+- **Network:** namespaces of one tenant share the `k8s-essentials.io/tenant` label and can reach each other. Traffic from other namespaces is denied, apart from the ingress controller, monitoring and operators.
 - **Egress:** any address outside the cluster is allowed. A `NetworkPolicy` can't tell the internet from other namespaces, so the cluster's pod CIDRs are excluded. More ranges, such as cloud metadata, can be blocked.
 - **Pods:** namespaces enforce the `baseline` Pod Security level and warn on `restricted`, so common charts still run.
-- **Quotas:** by default 4 CPU and 8 GiB requested, 8 CPU and 16 GiB limits, 50 pods and 50 GiB of storage. `NodePort` and `LoadBalancer` Services are blocked.
+- **Quotas:** for each namespace, by default 4 CPU and 8 GiB requested, 8 CPU and 16 GiB limits, 50 pods and 50 GiB of storage. `NodePort` and `LoadBalancer` Services are blocked.
 - **Storage quotas:** the total applies across all classes, and each class can have its own limit. `local-path` is set to 0 until a tenant is allowed to use it. Monitoring in `<tenant>-ops` isn't affected.
 - **Domains:** tenants may use only their own domains in `Ingress` and `Certificate` resources.
 - **Priority:** tenant pods can't use a priority above 0, so they never evict platform services.
 - **Annotations:** tenants can't make ExternalDNS create other records or Reflector copy objects into other namespaces.
-- **Deletion:** namespaces survive `helm uninstall`, so a mistake can't delete a tenant's workloads.
+- **Deletion:** namespaces, their network policy and the database survive `helm uninstall`, so a mistake can't delete a tenant's workloads.
 
 ### Known limits
 
@@ -132,12 +142,14 @@ Tenants are expected to be teams you know, not hostile strangers:
 
 - A tenant's scrape config can point the shared `VMAgent` at other addresses or report false metrics. Set `tenancy.scrapeConfigs: false` to prevent this.
 - Traefik keeps all certificates in one store, so a tenant can break HTTPS for another tenant's domain by uploading a certificate for it. Traffic still reaches the right tenant.
+- On Cilium, an address range never matches nodes or the Kubernetes API, so tenant pods that call the API need an extra `CiliumNetworkPolicy`.
 - Central logs share one buffer. During a long outage of the log storage, a very noisy tenant can push out the logs of others.
 
 ### Access
 
 - `tenant-editor` manages workloads, Services, Ingresses, Secrets, ServiceAccounts, disruption budgets and autoscalers. Scrape configs, and `Certificate` and `Issuer` resources, can be switched on.
-- It can't manage DaemonSets, roles, bindings, quotas, limit ranges, network policies, alert rules, `Flow` or `Output`.
+- It can't manage DaemonSets, roles, bindings, quotas, limit ranges, network policies, `Flow` or `Output`. Alert rules need dedicated monitoring.
+- Viewers get the built-in `view` role, which hides Secrets.
 - `tenant-deployer` is for pipelines and has no `exec` or `port-forward`.
 
 ## Credentials

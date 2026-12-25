@@ -1,0 +1,28 @@
+groups:
+  - name: workloads
+    rules:
+      - alert: PodCrashLooping
+        expr: max_over_time(kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"}[5m]) == 1
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.pod }} keeps crashing"
+      - alert: PodNotRunning
+        expr: sum by (namespace, pod) (kube_pod_status_phase{phase=~"Pending|Unknown"}) > 0
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.pod }} has not started for 15 minutes"
+      - alert: QuotaAlmostUsed
+        expr: |
+          kube_resourcequota{type="used"} / ignoring(type) (kube_resourcequota{type="hard"} > 0) > 0.9
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.namespace }} uses more than 90% of its {{ $labels.resource }} quota"
+      - alert: TargetDown
+        expr: up == 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: Metrics of {{ $labels.job }} at {{ $labels.instance }} can't be collected

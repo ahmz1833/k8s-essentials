@@ -10,7 +10,7 @@ chart:
   name: cert-manager-webhook-cdnir
   version: 1.1.0
 namespace: cert-manager
-after: [cert-manager]
+requires: [cert-manager]
 schema:
   type: object
   properties:

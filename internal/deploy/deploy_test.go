@@ -329,3 +329,37 @@ func TestHelmForgetsValuesThatWereRemoved(t *testing.T) {
 		t.Fatalf("got %s", last)
 	}
 }
+
+func TestTenantNamespacesCanBeAdoptedByHelm(t *testing.T) {
+	admin, tenant := release("platform"), release("tenant-red")
+	admin.Namespace, admin.Privileged = "admin", true
+	tenant.Namespace, tenant.Tenant, tenant.TenantNamespaces = "admin", "red", []string{"red"}
+	deployer, _ := newDeployer(t, admin, tenant)
+	manifest, err := deployer.namespaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"apiVersion":"v1","items":[` +
+		`{"apiVersion":"v1","kind":"Namespace","metadata":{"labels":{"pod-security.kubernetes.io/enforce":"privileged"},"name":"admin"}},` +
+		`{"apiVersion":"v1","kind":"Namespace","metadata":{"annotations":{"meta.helm.sh/release-name":"tenant-red","meta.helm.sh/release-namespace":"admin"},` +
+		`"labels":{"app.kubernetes.io/managed-by":"Helm","k8s-essentials.io/tenant":"red"},"name":"red"}}],"kind":"List"}`
+	if string(manifest) != want {
+		t.Fatalf("got\n%s\nwant\n%s", manifest, want)
+	}
+}
+
+func TestPartialInstallNeedsWhatItDependsOn(t *testing.T) {
+	base, app := release("base"), release("app")
+	app.Requires = []string{"base"}
+	deployer, runner := newDeployer(t, base, app)
+	if _, err := deployer.Plan(t.Context(), []string{"app"}); err == nil || !strings.Contains(err.Error(), "app needs base") {
+		t.Fatalf("got error %v", err)
+	}
+	if _, err := deployer.Plan(t.Context(), []string{"app", "base"}); err != nil {
+		t.Fatalf("both picked: %v", err)
+	}
+	runner.answers["helm list"] = `[{"name":"base","namespace":"base-system","status":"deployed"}]`
+	if _, err := deployer.Plan(t.Context(), []string{"app"}); err != nil {
+		t.Fatalf("already installed: %v", err)
+	}
+}

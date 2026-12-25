@@ -32,10 +32,16 @@ echo "Checking that metrics and logs reach what Grafana reads"
 retry has_metrics
 retry has_logs
 
+echo "Checking that a tenant's own monitoring sees its database and nobody else"
+query_team() { kubectl exec -n team-ops deploy/grafana -- wget -qO- "http://vmselect-team:8481/select/0/prometheus/api/v1/query?query=$1"; }
+has_database() { query_team cnpg_collector_up | grep -q '"namespace":"team"'; }
+has_containers() { query_team "count(container_memory_working_set_bytes)by(namespace)" | grep -q '"namespace":"team"'; }
+retry has_database
+retry has_containers
+query_team 'count({namespace!~"team|team-ops",namespace!=""})' | grep -q '"result":\[\]'
+kubectl wait -n team --for=condition=Ready cluster.postgresql.cnpg.io/postgres --timeout=300s
+
 echo "Checking that tenants are held to their own domains and priority"
-kubectl create namespace team
-kubectl label namespace team k8s-essentials.io/tenant=team
-kubectl annotate namespace team k8s-essentials.io/domains=team.example.com
 ingress() { kubectl create ingress web -n team --rule="$1/*=web:80" --dry-run=server; }
 pod() { kubectl run web -n team --image=web --overrides="{\"spec\":{\"priorityClassName\":\"$1\"}}" --dry-run=server; }
 denied() { ! "$@" 2>"$work/error" && grep -q ValidatingAdmissionPolicy "$work/error"; }

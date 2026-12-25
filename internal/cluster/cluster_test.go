@@ -65,6 +65,9 @@ func loadFiles(t *testing.T, files map[string]string) (*Cluster, error) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "tenants"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	for name, content := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
@@ -74,7 +77,7 @@ func loadFiles(t *testing.T, files map[string]string) (*Cluster, error) {
 }
 
 func TestPlatformIsInstalledLastWhenConfigured(t *testing.T) {
-	cluster, err := loadFiles(t, map[string]string{"cluster.yaml": "context: a", "platform.yaml": "grafana: {host: grafana.example.com}"})
+	cluster, err := loadFiles(t, map[string]string{"cluster.yaml": "context: a", "platform.yaml": "{metrics: {enabled: false}, logging: {enabled: false}}"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +85,7 @@ func TestPlatformIsInstalledLastWhenConfigured(t *testing.T) {
 	if last.Name != "platform" || !last.Enabled || last.Namespace != AdminNamespace {
 		t.Fatalf("got %+v", last)
 	}
-	if len(last.Values) != 1 {
+	if len(last.Values) != 2 {
 		t.Fatalf("got values %v, want only the ones set by the cluster", last.Values)
 	}
 }

@@ -1,0 +1,90 @@
+{{- $editors := list }}
+{{- $viewers := list }}
+{{- range .Values.users }}
+{{- $subject := dict "apiGroup" "rbac.authorization.k8s.io" "kind" "User" "name" .identity }}
+{{- if eq .role "editor" }}
+{{- $editors = append $editors $subject }}
+{{- else }}
+{{- $viewers = append $viewers $subject }}
+{{- end }}
+{{- end }}
+{{- $pipelines := list }}
+{{- range .Values.pipelines }}
+{{- $identity := printf "%s-%s" $.Values.name . }}
+{{- $pipelines = append $pipelines (dict "kind" "ServiceAccount" "name" $identity "namespace" "ci-identities") }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $identity }}
+  namespace: ci-identities
+  labels: {k8s-essentials.io/pipeline-of: {{ $.Values.name }}}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/service-account-token
+metadata:
+  name: {{ $identity }}
+  namespace: ci-identities
+  labels: {k8s-essentials.io/pipeline-of: {{ $.Values.name }}}
+  annotations: {kubernetes.io/service-account.name: {{ $identity }}}
+{{- end }}
+{{- range .Values.namespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tenant-editor
+  namespace: {{ .name }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: tenant-editor}
+subjects: {{ toJson $editors }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tenant-viewer
+  namespace: {{ .name }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: view}
+subjects: {{ toJson $viewers }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tenant-deployer
+  namespace: {{ .name }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: tenant-deployer}
+subjects: {{ toJson $pipelines }}
+{{- if $.Values.monitoring.dedicated }}
+---
+# Only a dedicated VMAlert reads these rules, so they can't query other tenants' metrics.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tenant-alert-editor
+  namespace: {{ .name }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: tenant-alert-editor}
+subjects: {{ toJson (concat $editors $pipelines) }}
+{{- end }}
+{{- end }}
+{{- if .Values.monitoring.dedicated }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: grafana-password
+  namespace: {{ .Values.name }}-ops
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [grafana-admin]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: grafana-password
+  namespace: {{ .Values.name }}-ops
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: grafana-password}
+subjects: {{ toJson $editors }}
+{{- end }}

@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Requirements",
+  "description": "What the features of a chart need, stored in its requires.yaml.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "oneOf": [{ "required": ["operator"] }, { "required": ["platform"] }],
+    "properties": {
+      "operator": {
+        "type": "string",
+        "description": "Catalog operator that must be enabled."
+      },
+      "platform": {
+        "type": "string",
+        "description": "Platform chart value that must be true, such as logging.enabled."
+      },
+      "when": {
+        "type": "object",
+        "description": "Chart values that must all match for the requirement to apply. Always applies when left out."
+      }
+    }
+  }
+}

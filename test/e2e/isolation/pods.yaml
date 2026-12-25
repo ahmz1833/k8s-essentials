@@ -1,0 +1,29 @@
+# One web server in each place that traffic is tested between.
+apiVersion: v1
+kind: List
+items:
+  - &pod
+    apiVersion: v1
+    kind: Pod
+    metadata: &web {name: web, namespace: red-one, labels: {app: web}}
+    spec:
+      containers:
+        - name: web
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          args: [netexec]
+          readinessProbe: {httpGet: {path: /healthz, port: 8080}}
+  - {<<: *pod, metadata: {<<: *web, namespace: red-two}}
+  - {<<: *pod, metadata: {<<: *web, namespace: blue}}
+  - {<<: *pod, metadata: {<<: *web, namespace: default}}
+  - apiVersion: v1
+    kind: Service
+    metadata: {name: web, namespace: red-one}
+    spec: {selector: {app: web}, ports: [{port: 80, targetPort: 8080}]}
+  - apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata: {name: web, namespace: red-one}
+    spec:
+      ingressClassName: traefik
+      rules:
+        - host: app.red.example.com
+          http: {paths: [{path: /, pathType: Prefix, backend: {service: {name: web, port: {number: 80}}}}]}

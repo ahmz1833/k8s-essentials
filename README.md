@@ -5,7 +5,7 @@
 
 Bootstrap a Kubernetes cluster with the operators, monitoring and logging it needs, then share it safely between teams. Everything is plain Helm, managed from the command line or a local web UI.
 
-> **Early development.** Operators and the platform can be installed. Tenants and the UI are still to come.
+> **Early development.** Operators, the platform and tenants can be installed. Credential management and the UI are still to come.
 
 ## How it fits together
 
@@ -50,6 +50,12 @@ You need Go, `kubectl` 1.31 or newer, and Helm 4 with the [helm-diff](https://gi
 
 The [catalog](catalog/operators) lists every operator with its default values.
 
+The tool also checks what depends on what. It installs in the right order, waits for each release to be ready, and stops before changing anything if something is missing, such as cert-manager for a DNS webhook. If your cluster already has an operator from elsewhere, say so:
+
+```yaml
+cert-manager: {enabled: false, external: true}
+```
+
 ### Platform
 
 Add `clusters/my-cluster/platform.yaml` to install monitoring, logging and the shared security rules after the operators. An empty file uses the [defaults](charts/platform/values.yaml). The [examples](examples) show complete clusters.
@@ -64,6 +70,30 @@ Grafana's generated password is in the `grafana-admin` Secret:
 ```sh
 kubectl get secret grafana-admin -n k8s-essentials -o jsonpath='{.data.password}' | base64 -d
 ```
+
+### Tenants
+
+Add one file per tenant. Its name is the tenant's name:
+
+```yaml
+# clusters/my-cluster/tenants/alpha.yaml
+namespaces:
+  - name: alpha
+domains: [alpha.example.com]
+postgres: {enabled: true}
+```
+
+Tenants need the cluster's pod address ranges, so that internet access doesn't include other namespaces:
+
+```yaml
+# clusters/my-cluster/cluster.yaml
+context: my-kubeconfig-context
+podCIDRs: [10.42.0.0/16] # k3s default
+```
+
+Settings for every tenant go in `tenant-defaults.yaml`. See the [defaults](charts/tenant/values.yaml) and the [multi-tenant example](examples/multitenant-paas).
+
+Uninstalling a tenant removes its access but keeps its namespaces, workloads, network isolation and database. Delete the namespaces yourself when you no longer need the data.
 
 ### Use Helm directly
 
@@ -140,7 +170,7 @@ Passwords and API keys go in `clusters/my-cluster/secrets.sops.yaml` as ordinary
 - [x] Catalog format and validation
 - [x] Operator catalog with `diff` and `apply`
 - [x] Platform chart
-- [ ] Tenant chart
+- [x] Tenant chart
 - [ ] User and CI/CD credentials
 - [ ] Local web UI
 - [ ] First release

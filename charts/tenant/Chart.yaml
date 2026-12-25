@@ -1,0 +1,6 @@
+apiVersion: v2
+name: tenant
+description: Namespaces, access, limits and isolation for one tenant
+type: application
+version: 0.1.0
+kubeVersion: ">=1.30.0-0"

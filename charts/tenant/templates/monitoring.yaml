@@ -1,0 +1,128 @@
+{{- if .Values.monitoring.dedicated }}
+{{- if lt (int .Values.monitoring.storage.replicas) (int .Values.monitoring.replicationFactor) }}
+{{- fail "monitoring.storage.replicas must be at least monitoring.replicationFactor" }}
+{{- end }}
+{{- $ops := printf "%s-ops" .Values.name }}
+{{- $namespaces := list $ops }}
+{{- range .Values.namespaces }}
+{{- $namespaces = append $namespaces .name }}
+{{- end }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ops }}
+  labels:
+    k8s-essentials.io/tenant: {{ .Values.name }}
+    k8s-essentials.io/monitoring: dedicated
+    pod-security.kubernetes.io/enforce: baseline
+  annotations:
+    k8s-essentials.io/domains: {{ join "," .Values.domains | quote }}
+    helm.sh/resource-policy: keep
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: vmagent
+  namespace: {{ $ops }}
+spec:
+  # Container metrics come from the nodes and kube-state-metrics, outside the tenant.
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: vmagent}
+  policyTypes: [Egress]
+  egress: [{}]
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMCluster
+metadata:
+  name: {{ .Values.name }}
+  namespace: {{ $ops }}
+spec:
+  retentionPeriod: {{ .Values.monitoring.retentionPeriod }}
+  replicationFactor: {{ .Values.monitoring.replicationFactor }}
+  vmstorage:
+    replicaCount: {{ .Values.monitoring.storage.replicas }}
+    storageDataPath: /storage
+    storage:
+      volumeClaimTemplate:
+        spec:
+          {{- with .Values.monitoring.storage.storageClassName }}
+          storageClassName: {{ . }}
+          {{- end }}
+          resources:
+            requests:
+              storage: {{ .Values.monitoring.storage.size }}
+  vmselect:
+    replicaCount: 1
+    extraArgs:
+      # With more than one copy of each sample, this keeps duplicates out of query results.
+      dedup.minScrapeInterval: 1ms
+  vminsert:
+    replicaCount: 1
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMAgent
+metadata:
+  name: {{ .Values.name }}
+  namespace: {{ $ops }}
+spec:
+  replicaCount: 1
+  scrapeInterval: 30s
+  selectAllByDefault: true
+  serviceScrapeNamespaceSelector: &tenant
+    matchLabels: {k8s-essentials.io/tenant: {{ .Values.name }}}
+  podScrapeNamespaceSelector: *tenant
+  probeNamespaceSelector: *tenant
+  staticScrapeNamespaceSelector: *tenant
+  scrapeConfigNamespaceSelector: *tenant
+  ignoreNamespaceSelectors: true
+  enforcedNamespaceLabel: namespace
+  overrideHonorLabels: true
+  arbitraryFSAccessThroughSMs:
+    deny: true
+  inlineScrapeConfig: |
+    {{- .Files.Get "files/scrape.yaml" | replace "OWN_NAMESPACES" (join "|" $namespaces) | nindent 4 }}
+  remoteWrite:
+    - url: http://vminsert-{{ .Values.name }}.{{ $ops }}.svc:8480/insert/0/prometheus/api/v1/write
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMAlertmanager
+metadata:
+  name: {{ .Values.name }}
+  namespace: {{ $ops }}
+spec:
+  replicaCount: 1
+  {{- with .Values.monitoring.alertmanagerConfigSecret }}
+  configSecret: {{ . }}
+  {{- else }}
+  configRawYaml: |
+    route: {receiver: none}
+    receivers: [{name: none}]
+  {{- end }}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMAlert
+metadata:
+  name: {{ .Values.name }}
+  namespace: {{ $ops }}
+spec:
+  evaluationInterval: 30s
+  selectAllByDefault: true
+  ruleNamespaceSelector:
+    matchLabels: {k8s-essentials.io/tenant: {{ .Values.name }}}
+  datasource: &read
+    url: http://vmselect-{{ .Values.name }}.{{ $ops }}.svc:8481/select/0/prometheus
+  remoteRead: *read
+  remoteWrite:
+    url: http://vminsert-{{ .Values.name }}.{{ $ops }}.svc:8480/insert/0/prometheus
+  notifiers:
+    - selector:
+        namespaceSelector: {matchNames: [{{ $ops }}]}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: tenant-defaults
+  namespace: {{ $ops }}
+spec:
+  {{- .Files.Get "files/rules.yaml" | nindent 2 }}
+{{- end }}

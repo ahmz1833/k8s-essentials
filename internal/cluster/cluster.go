@@ -33,8 +33,14 @@ type Settings struct {
 type Release struct {
 	catalog.Operator
 	Enabled bool
+	// External means it was installed by other means and is left alone.
+	External bool
 	// Status is Helm's status of the installed release, or empty.
 	Status string
+	// Tenant is the tenant this release belongs to, or empty.
+	Tenant string
+	// TenantNamespaces are created by the chart, but secrets may be needed in them first.
+	TenantNamespaces []string
 	// ChartPath is the chart on disk: part of the repository, or downloaded.
 	ChartPath string
 }
@@ -46,9 +52,10 @@ const (
 )
 
 type choice struct {
-	Enabled bool           `json:"enabled"`
-	Version string         `json:"version,omitempty"`
-	Values  map[string]any `json:"values,omitempty"`
+	Enabled  bool           `json:"enabled"`
+	External bool           `json:"external,omitempty"`
+	Version  string         `json:"version,omitempty"`
+	Values   map[string]any `json:"values,omitempty"`
 }
 
 // Load reads a cluster by its name in clusters/, or by a path such as examples/org-centralized.
@@ -77,7 +84,7 @@ func Load(root, name string, operators []catalog.Operator) (*Cluster, error) {
 		if err := operator.Validate(); err != nil {
 			return nil, fmt.Errorf("%s: %s: %w", path, operator.Name, err)
 		}
-		cluster.Releases = append(cluster.Releases, Release{Operator: operator, Enabled: picked.Enabled})
+		cluster.Releases = append(cluster.Releases, Release{Operator: operator, Enabled: picked.Enabled, External: picked.External})
 	}
 	if len(choices) > 0 {
 		unknown := slices.Sorted(maps.Keys(choices))
@@ -85,14 +92,25 @@ func Load(root, name string, operators []catalog.Operator) (*Cluster, error) {
 	}
 
 	platform, err := loadPlatform(root, filepath.Join(dir, "platform.yaml"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return cluster, nil
+	hasPlatform := !errors.Is(err, fs.ErrNotExist)
+	if err != nil && hasPlatform {
+		return nil, err
 	}
+	tenants, err := loadTenants(root, dir, cluster.Settings.PodCIDRs)
 	if err != nil {
 		return nil, err
 	}
-	cluster.Releases = append(cluster.Releases, platform)
-	return cluster, nil
+	if len(tenants) > 0 && !hasPlatform {
+		return nil, fmt.Errorf("%s: tenants need a platform.yaml, because it defines their roles", dir)
+	}
+	if hasPlatform {
+		cluster.Releases = append(cluster.Releases, platform)
+	}
+	if err := checkTenants(cluster.Releases, tenants); err != nil {
+		return nil, fmt.Errorf("%s: %w", filepath.Join(dir, "tenants"), err)
+	}
+	cluster.Releases = append(cluster.Releases, tenants...)
+	return cluster, cluster.resolveRequirements(root)
 }
 
 func loadPlatform(root, path string) (Release, error) {
@@ -111,29 +129,53 @@ func loadPlatform(root, path string) (Release, error) {
 	}, err
 }
 
-// loadValues returns the file's values after checking them, combined with the chart's defaults, against its schema.
 func loadValues(chart, path string) (map[string]any, error) {
-	var values, defaults map[string]any
-	for file, into := range map[string]*map[string]any{path: &values, filepath.Join(chart, "values.yaml"): &defaults} {
-		data, err := os.ReadFile(file)
-		if err != nil {
-			return nil, err
-		}
-		if err := yaml.UnmarshalStrict(data, into); err != nil {
-			return nil, fmt.Errorf("%s: %w", file, err)
-		}
-	}
-	rules, err := schema.Load(filepath.Join(chart, "values.schema.json"))
+	values, err := readValues(path)
 	if err != nil {
 		return nil, err
 	}
-	if err := rules.Validate(merge(defaults, values)); err != nil {
+	if err := validateValues(chart, values); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	if values == nil {
-		values = map[string]any{}
+	return values, nil
+}
+
+func readValues(path string) (map[string]any, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	values := map[string]any{}
+	if err := yaml.UnmarshalStrict(data, &values); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return values, nil
+}
+
+// validateValues checks the values as Helm will see them, combined with the chart's defaults.
+func validateValues(chart string, values map[string]any) error {
+	defaults, err := readValues(filepath.Join(chart, "values.yaml"))
+	if err != nil {
+		return err
+	}
+	rules, err := schema.Load(filepath.Join(chart, "values.schema.json"))
+	if err != nil {
+		return err
+	}
+	return rules.Validate(withoutNulls(merge(defaults, values)))
+}
+
+// withoutNulls follows Helm, where null removes a default.
+func withoutNulls(values map[string]any) map[string]any {
+	kept := map[string]any{}
+	for key, value := range values {
+		if nested, isMap := value.(map[string]any); isMap {
+			kept[key] = withoutNulls(nested)
+		} else if value != nil {
+			kept[key] = value
+		}
+	}
+	return kept
 }
 
 func (c *Cluster) SecretsPath() string {

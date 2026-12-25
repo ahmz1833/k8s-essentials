@@ -1,0 +1,606 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Tenant",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "namespaces"
+  ],
+  "properties": {
+    "global": {
+      "type": "object"
+    },
+    "name": {
+      "type": "string",
+      "title": "Name",
+      "description": "The tenant file has the same name.",
+      "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+      "maxLength": 40
+    },
+    "namespaces": {
+      "type": "array",
+      "title": "Namespaces",
+      "description": "PostgreSQL runs in the first one.",
+      "items": {
+        "type": "object",
+        "title": "Namespace",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 63,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "not": {
+              "pattern": "^(kube-.*|default|k8s-essentials|ci-identities)$"
+            },
+            "title": "Name"
+          },
+          "quota": {
+            "type": "object",
+            "title": "Quota",
+            "description": "Replaces the tenant's limits in this namespace.",
+            "properties": {
+              "requests.cpu": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "title": "CPU requested"
+              },
+              "requests.memory": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "title": "Memory requested"
+              },
+              "limits.cpu": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "title": "CPU limit"
+              },
+              "limits.memory": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "title": "Memory limit"
+              },
+              "pods": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "title": "Pods"
+              },
+              "requests.storage": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "title": "Storage, all classes"
+              },
+              "local-path.storageclass.storage.k8s.io/requests.storage": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "title": "Storage on local-path"
+              },
+              "services.nodeports": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "title": "NodePort Services"
+              },
+              "services.loadbalancers": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "title": "LoadBalancer Services"
+              }
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            }
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "minItems": 1
+    },
+    "domains": {
+      "type": "array",
+      "title": "Domains",
+      "description": "The only domains, with their subdomains, that Ingresses and Certificates may use.",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+$",
+        "examples": [
+          "team.example.com"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "users": {
+      "type": "array",
+      "title": "People",
+      "items": {
+        "type": "object",
+        "title": "Person",
+        "additionalProperties": false,
+        "properties": {
+          "identity": {
+            "type": "string",
+            "title": "Identity",
+            "description": "Name in the client certificate: an email address and 6 hex characters.",
+            "pattern": "^[^@\\s:]+@[^@\\s:]+-[0-9a-f]{6}$",
+            "examples": [
+              "alice@example.com-8f2a9c"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "title": "Role",
+            "description": "Viewers can't see Secrets.",
+            "enum": [
+              "editor",
+              "viewer"
+            ]
+          },
+          "expires": {
+            "type": "string",
+            "title": "Certificate expires",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          }
+        },
+        "required": [
+          "identity",
+          "role"
+        ]
+      },
+      "x-ui-widget": "credentials"
+    },
+    "pipelines": {
+      "type": "array",
+      "title": "Pipelines",
+      "description": "Each gets its own token. A name ends with 6 hex characters.",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?-[0-9a-f]{6}$",
+        "maxLength": 100,
+        "examples": [
+          "gitlab-3d91e4"
+        ]
+      },
+      "uniqueItems": true,
+      "x-ui-widget": "credentials"
+    },
+    "podSecurity": {
+      "type": "string",
+      "title": "Pod Security level",
+      "description": "restricted is safer, but many public charts don't meet it.",
+      "enum": [
+        "baseline",
+        "restricted"
+      ]
+    },
+    "quota": {
+      "type": "object",
+      "title": "Quota",
+      "description": "Applies to each namespace separately.",
+      "properties": {
+        "requests.cpu": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "title": "CPU requested"
+        },
+        "requests.memory": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "title": "Memory requested"
+        },
+        "limits.cpu": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "title": "CPU limit"
+        },
+        "limits.memory": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "title": "Memory limit"
+        },
+        "pods": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "title": "Pods"
+        },
+        "requests.storage": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "title": "Storage, all classes"
+        },
+        "local-path.storageclass.storage.k8s.io/requests.storage": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "title": "Storage on local-path"
+        },
+        "services.nodeports": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "title": "NodePort Services"
+        },
+        "services.loadbalancers": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "title": "LoadBalancer Services"
+        }
+      },
+      "additionalProperties": {
+        "type": [
+          "string",
+          "integer"
+        ]
+      }
+    },
+    "containerDefaults": {
+      "type": "object",
+      "title": "Containers that set no resources",
+      "properties": {
+        "requests": {
+          "type": "object",
+          "title": "Requests",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          }
+        },
+        "limits": {
+          "type": "object",
+          "title": "Limits",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "network": {
+      "type": "object",
+      "title": "Network",
+      "additionalProperties": false,
+      "properties": {
+        "podCIDRs": {
+          "type": "array",
+          "title": "Pod CIDRs",
+          "description": "Kept out of internet access. The tool fills them in from cluster.yaml.",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F.:]+/[0-9]{1,3}$"
+          },
+          "minItems": 1
+        },
+        "blockedCIDRs": {
+          "type": "array",
+          "title": "Other blocked addresses",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F.:]+/[0-9]{1,3}$",
+            "examples": [
+              "169.254.169.254/32"
+            ]
+          }
+        },
+        "ingressController": {
+          "type": "object",
+          "title": "Ingress controller",
+          "additionalProperties": false,
+          "properties": {
+            "namespaces": {
+              "type": "array",
+              "title": "Namespaces",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            },
+            "podLabels": {
+              "type": "object",
+              "title": "Pod labels",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "minProperties": 1
+            }
+          }
+        },
+        "platformNamespaces": {
+          "type": "array",
+          "title": "Namespaces that may connect",
+          "description": "Central monitoring and operators.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "issuer": {
+      "type": "object",
+      "title": "Own certificate issuer",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Create an Issuer in each namespace",
+          "description": "Tenants can read its DNS API key."
+        },
+        "name": {
+          "type": "string",
+          "title": "Name",
+          "minLength": 1
+        },
+        "email": {
+          "type": "string",
+          "title": "Account email",
+          "pattern": "^$|^[^@\\s]+@[^@\\s]+$"
+        },
+        "server": {
+          "type": "string",
+          "title": "ACME server",
+          "pattern": "^https://"
+        },
+        "solvers": {
+          "type": "array",
+          "title": "Domain checks",
+          "description": "cert-manager ACME solvers.",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "solvers": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    "logging": {
+      "type": "object",
+      "title": "Logs",
+      "additionalProperties": false,
+      "properties": {
+        "dedicated": {
+          "type": "boolean",
+          "title": "Send logs only to an own destination"
+        },
+        "output": {
+          "type": "object",
+          "title": "Destination",
+          "description": "Spec of a logging operator Output. Its Secrets must exist in each namespace."
+        }
+      },
+      "if": {
+        "properties": {
+          "dedicated": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "output": {
+            "minProperties": 1
+          }
+        }
+      }
+    },
+    "monitoring": {
+      "type": "object",
+      "title": "Metrics",
+      "additionalProperties": false,
+      "properties": {
+        "dedicated": {
+          "type": "boolean",
+          "title": "Run own metrics, alerts and Grafana",
+          "description": "In the namespace <tenant>-ops."
+        },
+        "retentionPeriod": {
+          "type": "string",
+          "title": "Keep metrics for",
+          "pattern": "^[0-9]+(h|d|w|y)$"
+        },
+        "replicationFactor": {
+          "type": "integer",
+          "title": "Copies of each sample",
+          "minimum": 1
+        },
+        "storage": {
+          "type": "object",
+          "title": "Storage",
+          "additionalProperties": false,
+          "properties": {
+            "replicas": {
+              "type": "integer",
+              "title": "Storage pods",
+              "description": "At least as many as the copies of each sample.",
+              "minimum": 1
+            },
+            "size": {
+              "type": "string",
+              "title": "Volume size",
+              "pattern": "^[0-9]+(\\.[0-9]+)?(Mi|Gi|Ti)$"
+            },
+            "storageClassName": {
+              "type": "string",
+              "title": "StorageClass",
+              "description": "Empty uses the cluster default.",
+              "x-ui-widget": "storage-class"
+            }
+          }
+        },
+        "alertmanagerConfigSecret": {
+          "type": "string",
+          "title": "Alert routing",
+          "description": "Secret in the <tenant>-ops namespace with an alertmanager.yaml key. Empty sends no notifications.",
+          "x-ui-widget": "secret-name"
+        },
+        "grafana": {
+          "type": "object",
+          "title": "Grafana",
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "type": "string",
+              "title": "Image",
+              "minLength": 1
+            },
+            "host": {
+              "type": "string",
+              "title": "Address",
+              "description": "Must be in one of the tenant's domains. Empty creates no Ingress.",
+              "examples": [
+                "grafana.team.example.com"
+              ]
+            },
+            "ingressClassName": {
+              "type": "string",
+              "title": "Ingress class"
+            },
+            "clusterIssuer": {
+              "type": "string",
+              "title": "ClusterIssuer",
+              "description": "Requests a certificate for the address."
+            },
+            "storage": {
+              "type": "object",
+              "title": "Storage",
+              "additionalProperties": false,
+              "properties": {
+                "size": {
+                  "type": "string",
+                  "title": "Volume size",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?(Mi|Gi|Ti)$"
+                },
+                "storageClassName": {
+                  "type": "string",
+                  "title": "StorageClass",
+                  "description": "Empty uses the cluster default.",
+                  "x-ui-widget": "storage-class"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "postgres": {
+      "type": "object",
+      "title": "PostgreSQL",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Run a PostgreSQL cluster",
+          "description": "Needs CloudNativePG. It has no backup until the tenant adds one."
+        },
+        "image": {
+          "type": "string",
+          "title": "Image",
+          "description": "Empty uses the operator's default version."
+        },
+        "instances": {
+          "type": "integer",
+          "title": "Instances",
+          "description": "Three survive the loss of a node.",
+          "minimum": 1
+        },
+        "size": {
+          "type": "string",
+          "title": "Volume size",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(Mi|Gi|Ti)$"
+        },
+        "storageClassName": {
+          "type": "string",
+          "title": "StorageClass",
+          "description": "Use a class that keeps one copy, because PostgreSQL copies the data itself. Counts toward the quota.",
+          "x-ui-widget": "storage-class"
+        },
+        "resources": {
+          "type": "object",
+          "title": "Resources",
+          "properties": {
+            "requests": {
+              "type": "object",
+              "title": "Requests",
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "integer"
+                ]
+              }
+            },
+            "limits": {
+              "type": "object",
+              "title": "Limits",
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "integer"
+                ]
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "scrape": {
+          "type": "boolean",
+          "title": "Collect its metrics",
+          "description": "Needs the VictoriaMetrics operator."
+        }
+      }
+    }
+  }
+}

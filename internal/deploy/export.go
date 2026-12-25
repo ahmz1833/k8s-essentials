@@ -108,6 +108,10 @@ func (d Deployer) exportChart(charts string, release cluster.Release) (string, e
 	}
 	if info.IsDir() {
 		name := filepath.Base(release.ChartPath)
+		// All tenants share one chart.
+		if _, err := os.Stat(filepath.Join(charts, name)); err == nil {
+			return name, nil
+		}
 		return name, os.CopyFS(filepath.Join(charts, name), os.DirFS(release.ChartPath))
 	}
 	data, err := os.ReadFile(release.ChartPath)

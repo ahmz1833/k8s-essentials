@@ -19,6 +19,7 @@ juicefs-csi:
         existingSecret: juicefs
         reclaimPolicy: Retain
         allowVolumeExpansion: true
+        mountOptions: [backup-meta=61m]
         mountPod:
           resources:
             requests: {cpu: 100m, memory: 256Mi}

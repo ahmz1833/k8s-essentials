@@ -1,0 +1,63 @@
+{{- $namespaces := list }}
+{{- range .Values.namespaces }}
+{{- $namespaces = append $namespaces .name }}
+{{- end }}
+{{- if .Values.monitoring.dedicated }}
+{{- $namespaces = append $namespaces (printf "%s-ops" .Values.name) }}
+{{- end }}
+{{- $blockedIPv4 := list }}
+{{- $blockedIPv6 := list }}
+{{- range concat .Values.network.podCIDRs .Values.network.blockedCIDRs }}
+{{- if contains ":" . }}
+{{- $blockedIPv6 = append $blockedIPv6 . }}
+{{- else }}
+{{- $blockedIPv4 = append $blockedIPv4 . }}
+{{- end }}
+{{- end }}
+{{- range $namespaces }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tenant
+  namespace: {{ . }}
+  annotations:
+    # The namespace outlives the release, so its isolation has to as well.
+    helm.sh/resource-policy: keep
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {k8s-essentials.io/tenant: {{ $.Values.name }}}
+        - namespaceSelector: &ingressNamespaces
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: {{ toJson $.Values.network.ingressController.namespaces }}
+          podSelector: &ingressPods
+            matchLabels: {{ toJson $.Values.network.ingressController.podLabels }}
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: {{ toJson $.Values.network.platformNamespaces }}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {k8s-essentials.io/tenant: {{ $.Values.name }}}
+        # Public addresses of the cluster's own Ingresses can lead straight to these pods.
+        - namespaceSelector: *ingressNamespaces
+          podSelector: *ingressPods
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: {{ toJson $blockedIPv4 }}
+        - ipBlock:
+            cidr: ::/0
+            except: {{ toJson $blockedIPv6 }}
+{{- end }}

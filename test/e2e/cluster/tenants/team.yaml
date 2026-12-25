@@ -1,0 +1,7 @@
+namespaces: [{name: team}]
+domains: [team.example.com]
+monitoring:
+  dedicated: true
+  storage: {size: 1Gi, storageClassName: standard}
+  grafana: {storage: {storageClassName: standard}}
+postgres: {enabled: true, instances: 1, size: 1Gi, storageClassName: standard}

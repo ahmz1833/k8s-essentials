@@ -1,3 +1,4 @@
 description: Teams sharing a cluster of three or more nodes, with local, replicated and S3 storage
 context: my-cluster
 defaultStorageClass: longhorn
+podCIDRs: [10.244.0.0/16]

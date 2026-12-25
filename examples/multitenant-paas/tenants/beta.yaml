@@ -1,0 +1,13 @@
+# Two namespaces with their own monitoring and log storage.
+namespaces:
+  - name: beta-staging
+    quota: {requests.cpu: "2", requests.memory: 4Gi}
+  - name: beta-production
+domains: [beta.example.com, beta.example.org]
+monitoring:
+  dedicated: true
+  grafana: {host: grafana.beta.example.com, clusterIssuer: letsencrypt}
+logging:
+  dedicated: true
+  output:
+    loki: {url: "https://logs.beta.example.com"}

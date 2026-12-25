@@ -1,0 +1,4 @@
+description: Throwaway cluster created by isolation.sh
+context: k8s-essentials-isolation
+# The defaults of kind and k3s.
+podCIDRs: [10.244.0.0/16, 10.42.0.0/16]

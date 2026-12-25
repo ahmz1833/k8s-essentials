@@ -73,9 +73,9 @@
       "description": "Whether the namespace needs the privileged Pod Security level.",
       "default": false
     },
-    "after": {
+    "requires": {
       "type": "array",
-      "description": "Operators that must be installed first when they are enabled.",
+      "description": "Operators that must also be enabled. They are installed first.",
       "uniqueItems": true,
       "items": {
         "$ref": "#/definitions/name"
