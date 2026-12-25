@@ -1,6 +1,7 @@
 package bundle
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -23,5 +24,27 @@ func TestExtractIsCompleteAndReused(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
 		t.Errorf("left %d entries behind, want 1", len(entries))
+	}
+}
+
+func TestDamagedFilesAreReplaced(t *testing.T) {
+	dir := t.TempDir()
+	target, err := Extract(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chart := filepath.Join(target, "charts/platform/Chart.yaml")
+	want, err := os.ReadFile(chart)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(chart); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Extract(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(chart); !bytes.Equal(got, want) {
+		t.Error("the damaged file is still used")
 	}
 }

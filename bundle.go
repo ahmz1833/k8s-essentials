@@ -2,6 +2,7 @@
 package bundle
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"embed"
 	"fmt"
@@ -28,8 +29,12 @@ func Extract(dir string) (string, error) {
 		return "", err
 	}
 	target := filepath.Join(dir, fmt.Sprintf("bundle-%x", hash.Sum(nil)[:8]))
-	if _, err := os.Stat(target); err == nil {
+	if intact(target) {
 		return target, nil
+	}
+	// A cache cleaner may have removed some of the files.
+	if err := os.RemoveAll(target); err != nil {
+		return "", err
 	}
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", err
@@ -44,9 +49,26 @@ func Extract(dir string) (string, error) {
 		return "", err
 	}
 	err = os.Rename(partial, target)
-	if _, exists := os.Stat(target); err != nil && exists == nil {
+	if err != nil && intact(target) {
 		// Another run was faster.
 		return target, nil
 	}
 	return target, err
+}
+
+func intact(target string) bool {
+	return fs.WalkDir(files, ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		want, err := files.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		got, err := os.ReadFile(filepath.Join(target, path))
+		if err == nil && !bytes.Equal(got, want) {
+			err = fs.ErrInvalid
+		}
+		return err
+	}) == nil
 }
