@@ -79,7 +79,7 @@ A cluster can combine several classes, so each workload gets the storage it need
 
 - JuiceFS checks usage every few seconds, so a volume written from several nodes can briefly exceed its quota.
 - JuiceFS keeps its metadata in a PostgreSQL cluster built as described under [PostgreSQL](#postgresql). It also saves a copy to its bucket about every hour, so losing the whole database loses about an hour of changes. The interval is 61 minutes, because at 60 or less JuiceFS stops above one million files.
-- Data is replicated once, by the application or by Longhorn, never by both. The platform chart creates `longhorn-local` for the first case.
+- Data is replicated once, by the application or by Longhorn, never by both. The platform chart creates `longhorn-local` for the first case. Operators can't use it: they are installed before the platform and keep a single copy.
 - `vmstorage` can use `local-path` when `replicationFactor` is 2 or more, because VictoriaMetrics keeps the copies.
 - The tool makes `defaultStorageClass` the only default. k3s may restore its own default when it restarts, so the overview warns when a cluster has two.
 
@@ -91,6 +91,7 @@ Clusters run on CloudNativePG and recover from a lost node without manual steps:
 - A commit waits for one standby, so a failover doesn't lose committed data.
 - `nodeMaintenanceWindow` stays on with `reusePVC: false`. By default CloudNativePG waits for a lost volume forever; with this setting it clones a new copy on another node.
 - The copy is rebuilt once the failed node returns or is removed from the cluster. Until then the database runs on the remaining two.
+- `nodeSelector` and `tolerations` keep the instances on chosen nodes, for example those of one site. Each of these nodes needs the StorageClass.
 - Rebuilding needs a spare node, so three nodes keep the database available and four also restore the third copy while one is gone.
 
 Moving an instance copies the whole database again, so draining a node takes longer with a large one.

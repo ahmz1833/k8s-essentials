@@ -606,6 +606,22 @@
           "description": "Use a class that keeps one copy, because PostgreSQL copies the data itself. Counts toward the quota.",
           "x-ui-widget": "storage-class"
         },
+        "nodeSelector": {
+          "type": "object",
+          "title": "Node labels",
+          "description": "Runs only on nodes with all of these labels.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "tolerations": {
+          "type": "array",
+          "title": "Tolerations",
+          "description": "Taints it may run on.",
+          "items": {
+            "type": "object"
+          }
+        },
         "resources": {
           "type": "object",
           "title": "Resources",
