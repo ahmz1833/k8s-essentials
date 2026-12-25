@@ -39,6 +39,11 @@ data:
       - name: tenant
         folder: Tenant
         options: {path: /etc/grafana/dashboards}
+      {{- if .Values.monitoring.grafana.dashboards }}
+      - name: custom
+        folder: Custom
+        options: {path: /etc/grafana/custom-dashboards}
+      {{- end }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -47,6 +52,17 @@ metadata:
   namespace: {{ $ops }}
 data:
   {{- (.Files.Glob "files/dashboards/*.json").AsConfig | nindent 2 }}
+# One each, because a ConfigMap holds at most 1 MiB.
+{{- range $name, $dashboard := .Values.monitoring.grafana.dashboards }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-{{ $name }}
+  namespace: {{ $ops }}
+data:
+  {{ $name }}.json: {{ toJson $dashboard }}
+{{- end }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -112,6 +128,9 @@ spec:
             - {name: config, mountPath: /etc/grafana/provisioning/datasources/datasources.yaml, subPath: datasources.yaml}
             - {name: config, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml, subPath: dashboards.yaml}
             - {name: dashboards, mountPath: /etc/grafana/dashboards}
+            {{- if .Values.monitoring.grafana.dashboards }}
+            - {name: custom-dashboards, mountPath: /etc/grafana/custom-dashboards}
+            {{- end }}
       volumes:
         - name: data
           persistentVolumeClaim: {claimName: grafana}
@@ -119,6 +138,14 @@ spec:
           configMap: {name: grafana}
         - name: dashboards
           configMap: {name: grafana-dashboards}
+        {{- if .Values.monitoring.grafana.dashboards }}
+        - name: custom-dashboards
+          projected:
+            sources:
+              {{- range $name, $_ := .Values.monitoring.grafana.dashboards }}
+              - configMap: {name: grafana-dashboard-{{ $name }}}
+              {{- end }}
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service

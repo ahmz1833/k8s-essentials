@@ -141,9 +141,14 @@ func (i Issuer) sign(ctx context.Context, request []byte) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(string(encoded))
 }
 
+// accountName is the ServiceAccount of a pipeline. All tenants' pipelines share one namespace.
+func accountName(tenant, pipeline string) string {
+	return tenant + "-" + pipeline
+}
+
 // Token reads the token of a pipeline that is already installed.
 func (i Issuer) Token(ctx context.Context, tenant, pipeline string) (Credential, error) {
-	name := tenant + "-" + pipeline
+	name := accountName(tenant, pipeline)
 	resource := "secret/" + name
 	if _, err := i.Runner.Read(ctx, i.kubectl("wait", "-n", pipelineNamespace, "--for=jsonpath={.data.token}", resource, "--timeout=30s")); err != nil {
 		return Credential{}, fmt.Errorf("%s has no token yet; is the tenant applied? %w", name, err)

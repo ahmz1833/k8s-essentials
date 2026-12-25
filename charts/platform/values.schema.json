@@ -69,6 +69,15 @@
           "title": "Collect and store metrics",
           "description": "Needs the VictoriaMetrics operator."
         },
+        "version": {
+          "type": "string",
+          "title": "VictoriaMetrics version",
+          "description": "Empty uses the version tested with the operator.",
+          "pattern": "^(v[0-9]+\\.[0-9]+\\.[0-9]+)?$",
+          "examples": [
+            "v1.140.0"
+          ]
+        },
         "retentionPeriod": {
           "type": "string",
           "title": "Keep metrics for",
@@ -123,6 +132,27 @@
           "title": "Include the default rules",
           "description": "Covers nodes, crashing pods, full volumes, expiring certificates and missing metrics."
         },
+        "rules": {
+          "type": "object",
+          "title": "Own alert rules",
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "groups"
+            ]
+          },
+          "x-ui-widget": "files",
+          "description": "Filled from rules/*.yaml, in the format of Prometheus rule files."
+        },
+        "alertmanagerVersion": {
+          "type": "string",
+          "title": "Alertmanager version",
+          "description": "Empty uses the version tested with the operator.",
+          "pattern": "^(v[0-9]+\\.[0-9]+\\.[0-9]+)?$",
+          "examples": [
+            "v0.32.0"
+          ]
+        },
         "replicas": {
           "type": "integer",
           "title": "Alertmanager replicas",
@@ -149,6 +179,11 @@
           "type": "string",
           "title": "Image",
           "minLength": 1
+        },
+        "logsPluginVersion": {
+          "type": "string",
+          "title": "Logs plugin version",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
         },
         "host": {
           "type": "string",
@@ -185,6 +220,15 @@
               "x-ui-widget": "storage-class"
             }
           }
+        },
+        "dashboards": {
+          "type": "object",
+          "title": "Own dashboards",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-ui-widget": "files",
+          "description": "Filled from dashboards/*.json."
         }
       }
     },
@@ -198,6 +242,30 @@
           "title": "Collect container logs",
           "description": "Needs the logging operator."
         },
+        "fluentbit": {
+          "type": "object",
+          "title": "Fluent Bit",
+          "description": "Reads the logs on each node.",
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "type": "object",
+              "title": "Image",
+              "description": "Empty uses the image tested with the operator.",
+              "additionalProperties": false,
+              "properties": {
+                "repository": {
+                  "type": "string",
+                  "title": "Repository"
+                },
+                "tag": {
+                  "type": "string",
+                  "title": "Tag"
+                }
+              }
+            }
+          }
+        },
         "fluentd": {
           "type": "object",
           "title": "Fluentd",
@@ -207,6 +275,22 @@
               "type": "integer",
               "title": "Replicas",
               "minimum": 1
+            },
+            "image": {
+              "type": "object",
+              "title": "Image",
+              "description": "Empty uses the image tested with the operator.",
+              "additionalProperties": false,
+              "properties": {
+                "repository": {
+                  "type": "string",
+                  "title": "Repository"
+                },
+                "tag": {
+                  "type": "string",
+                  "title": "Tag"
+                }
+              }
             },
             "buffer": {
               "type": "object",
@@ -291,6 +375,11 @@
           "type": "boolean",
           "title": "Run PostgreSQL for JuiceFS",
           "description": "Needs CloudNativePG."
+        },
+        "image": {
+          "type": "string",
+          "title": "Image",
+          "description": "PostgreSQL image from CloudNativePG. Empty uses the operator's default."
         },
         "instances": {
           "type": "integer",

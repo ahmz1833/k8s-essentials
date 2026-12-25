@@ -10,6 +10,9 @@ spec:
   # One broken tenant flow must not stop everyone's logs.
   skipInvalidResources: true
   fluentd:
+    {{- with .Values.logging.fluentd.image }}
+    image: {{ toJson . }}
+    {{- end }}
     scaling:
       replicas: {{ .Values.logging.fluentd.replicas }}
     bufferStorageVolume:
@@ -28,6 +31,9 @@ kind: FluentbitAgent
 metadata:
   name: central
 spec:
+  {{- with .Values.logging.fluentbit.image }}
+  image: {{ toJson . }}
+  {{- end }}
   inputTail:
     storage.type: filesystem
   # Bounds what a node keeps on its own disk while Fluentd is unreachable.

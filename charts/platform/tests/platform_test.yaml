@@ -75,6 +75,31 @@ tests:
     asserts:
       - equal: {path: spec, value: {loki: {url: "http://loki"}}}
 
+  - it: pins the version of every VictoriaMetrics component
+    set: {metrics.version: v1.140.0}
+    asserts:
+      - equal: {path: spec.clusterVersion, value: v1.140.0-cluster}
+        template: templates/metrics-storage.yaml
+      - equal: {path: spec.image.tag, value: v1.140.0}
+        template: templates/metrics-agent.yaml
+      - equal: {path: spec.image.tag, value: v1.140.0}
+        template: templates/alerting.yaml
+        documentSelector: {path: kind, value: VMAlert}
+    templates: [templates/metrics-storage.yaml, templates/metrics-agent.yaml, templates/alerting.yaml]
+  - it: shows your own dashboards and evaluates your own rules
+    set: {grafana.dashboards: {shop: '{"title":"{{shop}}"}'}, alerting.rules: {shop: {groups: [{name: shop, rules: []}]}}}
+    asserts:
+      - equal: {path: 'data["shop.json"]', value: '{"title":"{{shop}}"}'}
+        template: templates/grafana.yaml
+        documentSelector: {path: metadata.name, value: grafana-dashboard-shop}
+      - contains: {path: spec.template.spec.volumes, content: {name: custom-dashboards, projected: {sources: [{configMap: {name: grafana-dashboard-shop}}]}}}
+        template: templates/grafana.yaml
+        documentSelector: {path: kind, value: Deployment}
+      - equal: {path: "spec.groups[0].name", value: shop}
+        template: templates/alerting.yaml
+        documentSelector: {path: metadata.name, value: custom-shop}
+    templates: [templates/grafana.yaml, templates/alerting.yaml]
+
   - it: rejects an invalid contact email
     set: {certificates: {enabled: true, email: nobody}}
     asserts:

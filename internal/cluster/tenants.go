@@ -76,6 +76,14 @@ func loadTenant(root, file string, shared map[string]any, podCIDRs []string) (Re
 	if len(podCIDRs) > 0 {
 		combined = merge(combined, map[string]any{"network": map[string]any{"podCIDRs": podCIDRs}})
 	}
+	dashboards, rules, err := readExtras(strings.TrimSuffix(file, ".yaml"))
+	if err != nil {
+		return Release{}, err
+	}
+	if len(dashboards)+len(rules) > 0 && lookup(combined, "monitoring.dedicated") != true {
+		return Release{}, errors.New("own dashboards and rules need monitoring.dedicated: true")
+	}
+	combined = merge(merge(combined, nested("monitoring.grafana.dashboards", dashboards)), nested("monitoring.rules", rules))
 	values, err := plain(combined)
 	if err != nil {
 		return Release{}, err

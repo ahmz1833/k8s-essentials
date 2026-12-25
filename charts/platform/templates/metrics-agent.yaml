@@ -5,6 +5,9 @@ metadata:
   name: central
   namespace: {{ .Release.Namespace }}
 spec:
+  {{- with .Values.metrics.version }}
+  image: {tag: {{ . }}}
+  {{- end }}
   replicaCount: 1
   scrapeInterval: 30s
   selectAllByDefault: true

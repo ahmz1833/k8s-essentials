@@ -211,6 +211,19 @@ func (d Deployer) missingRequirements(ctx context.Context, picked []cluster.Rele
 	return problems, nil
 }
 
+// Preview shows what an install would change and returns the plan for it.
+func (d Deployer) Preview(ctx context.Context, only []string) (*Plan, error) {
+	plan, err := d.Plan(ctx, only)
+	if err != nil {
+		return nil, err
+	}
+	changed, err := d.Diff(ctx, plan)
+	if err == nil && len(changed.Releases) == 0 {
+		_, err = fmt.Fprintln(d.Out, "No release changes.")
+	}
+	return changed, err
+}
+
 // Diff shows what would change and returns a plan of only the releases that need it.
 func (d Deployer) Diff(ctx context.Context, plan *Plan) (*Plan, error) {
 	commands := make([]run.Command, len(plan.Releases))

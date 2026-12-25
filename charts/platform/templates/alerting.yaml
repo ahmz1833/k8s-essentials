@@ -5,6 +5,9 @@ metadata:
   name: central
   namespace: {{ .Release.Namespace }}
 spec:
+  {{- with .Values.alerting.alertmanagerVersion }}
+  image: {tag: {{ . }}}
+  {{- end }}
   replicaCount: {{ .Values.alerting.replicas }}
   {{- with .Values.alerting.configSecret }}
   configSecret: {{ . }}
@@ -20,6 +23,9 @@ metadata:
   name: central
   namespace: {{ .Release.Namespace }}
 spec:
+  {{- with .Values.metrics.version }}
+  image: {tag: {{ . }}}
+  {{- end }}
   evaluationInterval: 30s
   selectAllByDefault: true
   # Tenant rules could read every tenant's metrics from here.
@@ -44,5 +50,15 @@ metadata:
   namespace: {{ .Release.Namespace }}
 spec:
   {{- .Files.Get "files/rules.yaml" | nindent 2 }}
+{{- end }}
+{{- range $name, $rules := .Values.alerting.rules }}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: custom-{{ $name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  {{- toYaml $rules | nindent 2 }}
 {{- end }}
 {{- end }}

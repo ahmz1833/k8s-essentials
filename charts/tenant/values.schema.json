@@ -447,6 +447,36 @@
           "title": "Run own metrics, alerts and Grafana",
           "description": "In the namespace <tenant>-ops."
         },
+        "version": {
+          "type": "string",
+          "title": "VictoriaMetrics version",
+          "description": "Empty uses the version tested with the operator.",
+          "pattern": "^(v[0-9]+\\.[0-9]+\\.[0-9]+)?$",
+          "examples": [
+            "v1.140.0"
+          ]
+        },
+        "alertmanagerVersion": {
+          "type": "string",
+          "title": "Alertmanager version",
+          "description": "Empty uses the version tested with the operator.",
+          "pattern": "^(v[0-9]+\\.[0-9]+\\.[0-9]+)?$",
+          "examples": [
+            "v0.32.0"
+          ]
+        },
+        "rules": {
+          "type": "object",
+          "title": "Own alert rules",
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "groups"
+            ]
+          },
+          "x-ui-widget": "files",
+          "description": "Filled from tenants/<name>/rules/*.yaml, in the format of Prometheus rule files."
+        },
         "retentionPeriod": {
           "type": "string",
           "title": "Keep metrics for",
@@ -531,6 +561,15 @@
                   "x-ui-widget": "storage-class"
                 }
               }
+            },
+            "dashboards": {
+              "type": "object",
+              "title": "Own dashboards",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "x-ui-widget": "files",
+              "description": "Filled from tenants/<name>/dashboards/*.json."
             }
           }
         }

@@ -41,6 +41,11 @@ data:
       - name: platform
         folder: Platform
         options: {path: /etc/grafana/dashboards}
+      {{- if .Values.grafana.dashboards }}
+      - name: custom
+        folder: Custom
+        options: {path: /etc/grafana/custom-dashboards}
+      {{- end }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -49,6 +54,17 @@ metadata:
   namespace: {{ .Release.Namespace }}
 data:
   {{- (.Files.Glob "files/dashboards/*.json").AsConfig | nindent 2 }}
+# One each, because a ConfigMap holds at most 1 MiB.
+{{- range $name, $dashboard := .Values.grafana.dashboards }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-{{ $name }}
+  namespace: {{ $.Release.Namespace }}
+data:
+  {{ $name }}.json: {{ toJson $dashboard }}
+{{- end }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -102,7 +118,7 @@ spec:
               valueFrom: {secretKeyRef: {name: {{ $adminSecret }}, key: password}}
             {{- if $victoriaLogs }}
             - name: GF_PLUGINS_PREINSTALL_SYNC
-              value: victoriametrics-logs-datasource@0.36.1
+              value: victoriametrics-logs-datasource@{{ .Values.grafana.logsPluginVersion }}
             {{- end }}
             {{- with .Values.grafana.host }}
             - name: GF_SERVER_ROOT_URL
@@ -120,6 +136,9 @@ spec:
             - {name: config, mountPath: /etc/grafana/provisioning/datasources/datasources.yaml, subPath: datasources.yaml}
             - {name: config, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml, subPath: dashboards.yaml}
             - {name: dashboards, mountPath: /etc/grafana/dashboards}
+            {{- if .Values.grafana.dashboards }}
+            - {name: custom-dashboards, mountPath: /etc/grafana/custom-dashboards}
+            {{- end }}
       volumes:
         - name: data
           persistentVolumeClaim: {claimName: grafana}
@@ -127,6 +146,14 @@ spec:
           configMap: {name: grafana}
         - name: dashboards
           configMap: {name: grafana-dashboards}
+        {{- if .Values.grafana.dashboards }}
+        - name: custom-dashboards
+          projected:
+            sources:
+              {{- range $name, $_ := .Values.grafana.dashboards }}
+              - configMap: {name: grafana-dashboard-{{ $name }}}
+              {{- end }}
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -13,16 +12,13 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ahmz1833/k8s-essentials/internal/access"
-	"github.com/ahmz1833/k8s-essentials/internal/cluster"
 	"github.com/ahmz1833/k8s-essentials/internal/deploy"
 )
 
-const dateFormat = "2006-01-02"
-
-func accessCommand(root *string) *cobra.Command {
+func accessCommand(place *place) *cobra.Command {
 	command := &cobra.Command{Use: "access", Short: "Give people and pipelines access to a tenant, or take it away"}
-	command.AddCommand(listAccessCommand(root), addUserCommand(root), addPipelineCommand(root),
-		rotateCommand(root), revokeCommand(root), kubeconfigCommand(root))
+	command.AddCommand(listAccessCommand(place), addUserCommand(place), addPipelineCommand(place),
+		rotateCommand(place), revokeCommand(place), kubeconfigCommand(place))
 	return command
 }
 
@@ -39,7 +35,7 @@ func (o *accessOptions) addOut(command *cobra.Command) {
 	command.Flags().StringVarP(&o.out, "out", "o", "", "file to create (default <identity>.kubeconfig)")
 }
 
-func addUserCommand(root *string) *cobra.Command {
+func addUserCommand(place *place) *cobra.Command {
 	var options accessOptions
 	var role string
 	command := &cobra.Command{
@@ -47,9 +43,7 @@ func addUserCommand(root *string) *cobra.Command {
 		Short: "Create a person's kubeconfig, valid for a year",
 		Args:  cobra.ExactArgs(3),
 		RunE: func(command *cobra.Command, args []string) error {
-			return changeAccess(command, *root, args[0], args[1], options, func(file *access.TenantFile, _ *cluster.Access) (*grant, error) {
-				return addPerson(file, args[2], role)
-			})
+			return changeAccess(command, *place, args, options, access.AddPerson(args[2], role))
 		},
 	}
 	command.Flags().StringVar(&role, "role", "editor", "editor or viewer")
@@ -58,16 +52,14 @@ func addUserCommand(root *string) *cobra.Command {
 	return command
 }
 
-func addPipelineCommand(root *string) *cobra.Command {
+func addPipelineCommand(place *place) *cobra.Command {
 	var options accessOptions
 	command := &cobra.Command{
 		Use:   "add-pipeline <cluster> <tenant> <name>",
 		Short: "Create a pipeline's kubeconfig, valid until revoked",
 		Args:  cobra.ExactArgs(3),
 		RunE: func(command *cobra.Command, args []string) error {
-			return changeAccess(command, *root, args[0], args[1], options, func(file *access.TenantFile, _ *cluster.Access) (*grant, error) {
-				return addPipeline(file, args[2])
-			})
+			return changeAccess(command, *place, args, options, access.AddPipeline(args[2]))
 		},
 	}
 	options.addOut(command)
@@ -75,7 +67,7 @@ func addPipelineCommand(root *string) *cobra.Command {
 	return command
 }
 
-func rotateCommand(root *string) *cobra.Command {
+func rotateCommand(place *place) *cobra.Command {
 	var options accessOptions
 	var keepOld bool
 	command := &cobra.Command{
@@ -83,21 +75,7 @@ func rotateCommand(root *string) *cobra.Command {
 		Short: "Replace a person's or pipeline's kubeconfig with a new one",
 		Args:  cobra.ExactArgs(3),
 		RunE: func(command *cobra.Command, args []string) error {
-			return changeAccess(command, *root, args[0], args[1], options, func(file *access.TenantFile, current *cluster.Access) (*grant, error) {
-				old := args[2]
-				if !keepOld && !file.Remove(old) {
-					return nil, unknownIdentity(old, args[1])
-				}
-				for _, user := range current.Users {
-					if user.Identity == old {
-						return addPerson(file, access.BaseName(old), user.Role)
-					}
-				}
-				if !slices.Contains(current.Pipelines, old) {
-					return nil, unknownIdentity(old, args[1])
-				}
-				return addPipeline(file, access.BaseName(old))
-			})
+			return changeAccess(command, *place, args, options, access.Rotate(args[2], keepOld))
 		},
 	}
 	command.Flags().BoolVar(&keepOld, "keep-old", false, "keep the old one working until you revoke it")
@@ -106,44 +84,43 @@ func rotateCommand(root *string) *cobra.Command {
 	return command
 }
 
-func revokeCommand(root *string) *cobra.Command {
+func revokeCommand(place *place) *cobra.Command {
 	var options accessOptions
 	command := &cobra.Command{
 		Use:   "revoke <cluster> <tenant> <identity>",
 		Short: "Take away a person's or pipeline's access at once",
 		Args:  cobra.ExactArgs(3),
 		RunE: func(command *cobra.Command, args []string) error {
-			return changeAccess(command, *root, args[0], args[1], options, func(file *access.TenantFile, _ *cluster.Access) (*grant, error) {
-				if !file.Remove(args[2]) {
-					return nil, unknownIdentity(args[2], args[1])
-				}
-				return nil, nil
-			})
+			return changeAccess(command, *place, args, options, access.Revoke(args[2]))
 		},
 	}
 	options.addYes(command)
 	return command
 }
 
-func kubeconfigCommand(root *string) *cobra.Command {
+func kubeconfigCommand(place *place) *cobra.Command {
 	var options accessOptions
 	command := &cobra.Command{
 		Use:   "kubeconfig <cluster> <tenant> <pipeline>",
 		Short: "Create the kubeconfig of an existing pipeline again",
 		Args:  cobra.ExactArgs(3),
 		RunE: func(command *cobra.Command, args []string) error {
-			deployer, tenant, err := loadTenant(command, *root, args[0], args[1])
+			deployer, err := newDeployer(command, *place, args[0])
 			if err != nil {
 				return err
 			}
-			if !slices.Contains(tenant.Access.Pipelines, args[2]) {
-				return fmt.Errorf("%s has no pipeline %s; a person's key is never stored, so use rotate for people", args[1], args[2])
-			}
-			credential, err := issuerFor(deployer).Token(command.Context(), tenant.Tenant, args[2])
+			content, warning, err := access.PipelineKubeconfig(command.Context(), deployer, args[1], args[2])
 			if err != nil {
 				return err
 			}
-			return writeKubeconfig(command, deployer, tenant, credential, options.out)
+			if warning != "" {
+				fmt.Fprintln(command.ErrOrStderr(), "Warning:", warning)
+			}
+			if options.out == "-" {
+				_, err := command.OutOrStdout().Write(content)
+				return err
+			}
+			return writeKubeconfig(command, outPath(options.out, args[1]+"-"+args[2]), content)
 		},
 	}
 	options.addOut(command)
@@ -151,177 +128,69 @@ func kubeconfigCommand(root *string) *cobra.Command {
 	return command
 }
 
-func listAccessCommand(root *string) *cobra.Command {
+func listAccessCommand(place *place) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list <cluster>",
 		Short: "Show who has access to each tenant",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
-			deployer, err := newDeployer(command, *root, args[0])
+			deployer, err := newDeployer(command, *place, args[0])
 			if err != nil {
 				return err
 			}
-			created, err := issuerFor(deployer).PipelinesCreated(command.Context())
+			entries, err := access.List(command.Context(), deployer)
 			if err != nil {
 				return err
 			}
 			table := tabwriter.NewWriter(command.OutOrStdout(), 0, 0, 3, ' ', 0)
 			fmt.Fprintln(table, "TENANT\tIDENTITY\tROLE\tVALIDITY")
-			for _, release := range deployer.Cluster.Releases {
-				if release.Access == nil {
-					continue
-				}
-				for _, user := range release.Access.Users {
-					fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", release.Tenant, user.Identity, user.Role, validity(user.Expires, time.Now()))
-				}
-				for _, pipeline := range release.Access.Pipelines {
-					age := "not applied yet"
-					if since, installed := created[release.Tenant+"-"+pipeline]; installed {
-						age = fmt.Sprintf("no expiry, %d days old", int(time.Since(since).Hours()/24))
-					}
-					fmt.Fprintf(table, "%s\t%s\tpipeline\t%s\n", release.Tenant, pipeline, age)
-				}
+			for _, entry := range entries {
+				fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", entry.Tenant, entry.Identity, entry.Role, validity(entry, time.Now()))
 			}
 			return table.Flush()
 		},
 	}
 }
 
-func validity(expires string, now time.Time) string {
-	date, err := time.Parse(dateFormat, expires)
+func validity(entry access.Entry, now time.Time) string {
+	if entry.Role == "pipeline" {
+		if entry.Created == nil {
+			return "not applied yet"
+		}
+		return fmt.Sprintf("no expiry, %d days old", int(now.Sub(*entry.Created).Hours()/24))
+	}
+	date, err := time.Parse(time.DateOnly, entry.Expires)
 	if err != nil {
 		return "expiry unknown"
 	}
-	days := int(date.Sub(now).Hours() / 24)
 	if date.Before(now) {
-		return "expired " + expires
+		return "expired " + entry.Expires
 	}
-	return fmt.Sprintf("until %s, %d days left", expires, days)
+	return fmt.Sprintf("until %s, %d days left", entry.Expires, int(date.Sub(now).Hours()/24))
 }
 
-// grant is the new access a change gives. Revoking gives none.
-type grant struct {
-	person   string
-	pipeline string
+func changeAccess(command *cobra.Command, place place, args []string, options accessOptions, edit access.Edit) error {
+	var kubeContext string
+	return access.Change{
+		Load: func() (deploy.Deployer, error) {
+			deployer, err := newDeployer(command, place, args[0])
+			if err == nil {
+				kubeContext = deployer.Cluster.Settings.Context
+			}
+			return deployer, err
+		},
+		Tenant:  args[1],
+		Edit:    edit,
+		Confirm: func(*deploy.Plan) bool { return options.yes || confirm(command, kubeContext) },
+		Ready:   func(identity string) error { return checkOut(outPath(options.out, identity)) },
+		Deliver: func(identity string, content []byte) error {
+			return writeKubeconfig(command, outPath(options.out, identity), content)
+		},
+		Out: command.OutOrStdout(),
+	}.Run(command.Context())
 }
 
-func addPerson(file *access.TenantFile, email, role string) (*grant, error) {
-	identity, err := access.NewIdentity(email)
-	if err != nil {
-		return nil, err
-	}
-	expires := time.Now().Add(access.CertificateLifetime).UTC().Format(dateFormat)
-	return &grant{person: identity}, file.AddPerson(access.Person{Identity: identity, Role: role, Expires: expires})
-}
-
-func addPipeline(file *access.TenantFile, name string) (*grant, error) {
-	identity, err := access.NewIdentity(name)
-	if err != nil {
-		return nil, err
-	}
-	return &grant{pipeline: identity}, file.AddPipeline(identity)
-}
-
-// changeAccess edits the tenant file, shows the effect, and applies it. The file is restored unless the change goes ahead.
-func changeAccess(command *cobra.Command, root, clusterName, tenantName string, options accessOptions,
-	edit func(*access.TenantFile, *cluster.Access) (*grant, error),
-) (err error) {
-	before, tenant, err := loadTenant(command, root, clusterName, tenantName)
-	if err != nil {
-		return err
-	}
-	file, err := access.OpenTenant(before.Cluster.Dir, tenantName)
-	if err != nil {
-		return err
-	}
-	granted, err := edit(file, tenant.Access)
-	if err != nil {
-		return err
-	}
-	if granted != nil {
-		if err := checkOut(outPath(options.out, granted.person+granted.pipeline)); err != nil {
-			return err
-		}
-	}
-	if err := file.Save(); err != nil {
-		return err
-	}
-	goingAhead := false
-	defer func() {
-		if !goingAhead {
-			err = errors.Join(err, file.Restore())
-		}
-	}()
-
-	deployer, plan, err := preview(command, root, clusterName, []string{tenant.Name})
-	if err != nil {
-		return err
-	}
-	if !options.yes && !confirm(command, deployer.Cluster.Settings.Context) {
-		_, err := fmt.Fprintln(command.OutOrStdout(), "Nothing was changed.")
-		return err
-	}
-	issuer := issuerFor(deployer)
-	if granted != nil && granted.person != "" {
-		credential, err := issuer.Certificate(command.Context(), granted.person)
-		if err != nil {
-			return err
-		}
-		file.SetExpiry(granted.person, credential.Expires.UTC().Format(dateFormat))
-		if err := errors.Join(file.Save(), writeKubeconfig(command, deployer, tenant, credential, options.out)); err != nil {
-			return err
-		}
-	}
-	goingAhead = true
-	if err := deployer.Apply(command.Context(), plan); err != nil {
-		return fmt.Errorf("%w\nThe tenant file is updated; run apply again to finish", err)
-	}
-	if granted != nil && granted.pipeline != "" {
-		credential, err := issuer.Token(command.Context(), tenantName, granted.pipeline)
-		if err != nil {
-			return err
-		}
-		return writeKubeconfig(command, deployer, tenant, credential, options.out)
-	}
-	return nil
-}
-
-func loadTenant(command *cobra.Command, root, clusterName, tenantName string) (deploy.Deployer, cluster.Release, error) {
-	deployer, err := newDeployer(command, root, clusterName)
-	if err != nil {
-		return deployer, cluster.Release{}, err
-	}
-	for _, release := range deployer.Cluster.Releases {
-		if release.Access != nil && release.Tenant == tenantName {
-			return deployer, release, nil
-		}
-	}
-	return deployer, cluster.Release{}, fmt.Errorf("%s has no tenant %s", clusterName, tenantName)
-}
-
-func issuerFor(deployer deploy.Deployer) access.Issuer {
-	settings := deployer.Cluster.Settings
-	return access.Issuer{Runner: deployer.Runner, Context: settings.Context, Server: settings.APIServer}
-}
-
-func writeKubeconfig(command *cobra.Command, deployer deploy.Deployer, tenant cluster.Release, credential access.Credential, out string) error {
-	endpoint, err := issuerFor(deployer).Endpoint(command.Context())
-	if err != nil {
-		return err
-	}
-	if access.OnlyLocal(endpoint) {
-		fmt.Fprintf(command.ErrOrStderr(), "Warning: %s only works on this computer. Set apiServer in cluster.yaml to the address others use.\n", endpoint["server"])
-	}
-	name := filepath.Base(deployer.Cluster.Dir)
-	content, err := access.Kubeconfig(name, tenant.TenantNamespaces[0], endpoint, credential)
-	if err != nil {
-		return err
-	}
-	path := outPath(out, credential.Name)
-	if path == "-" {
-		_, err := command.OutOrStdout().Write(content)
-		return err
-	}
+func writeKubeconfig(command *cobra.Command, path string, content []byte) error {
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
@@ -341,7 +210,6 @@ func outPath(out, identity string) string {
 	return strings.ReplaceAll(identity, "/", "_") + ".kubeconfig"
 }
 
-// checkOut fails before anything is issued, because a key that can't be saved is lost.
 func checkOut(path string) error {
 	if path == "-" {
 		return errors.New("printing would mix with the changes shown; for a pipeline, use access kubeconfig --out - afterwards")
@@ -353,8 +221,4 @@ func checkOut(path string) error {
 		return fmt.Errorf("the folder of %s does not exist", path)
 	}
 	return nil
-}
-
-func unknownIdentity(identity, tenant string) error {
-	return fmt.Errorf("%s has no access to %s; see access list", identity, tenant)
 }

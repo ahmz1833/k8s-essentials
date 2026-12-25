@@ -65,16 +65,17 @@ func load(t *testing.T, settings, operators string) (*Cluster, error) {
 
 func loadFiles(t *testing.T, files map[string]string) (*Cluster, error) {
 	t.Helper()
-	catalog, err := catalog.Load(root)
+	catalog, err := catalog.Load(root, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "tenants"), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

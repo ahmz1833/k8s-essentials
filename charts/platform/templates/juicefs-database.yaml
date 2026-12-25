@@ -7,6 +7,9 @@ metadata:
   annotations:
     helm.sh/resource-policy: keep
 spec:
+  {{- with .Values.juicefsDatabase.image }}
+  imageName: {{ . }}
+  {{- end }}
   instances: {{ .Values.juicefsDatabase.instances }}
   storage:
     size: {{ .Values.juicefsDatabase.size }}

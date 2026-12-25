@@ -19,6 +19,7 @@ type Person struct {
 type TenantFile struct {
 	path     string
 	original []byte
+	saved    []byte
 	document yaml.Node
 }
 
@@ -88,10 +89,19 @@ func (f *TenantFile) Save() error {
 	if err := encoder.Encode(&f.document); err != nil {
 		return err
 	}
-	return replaceFile(f.path, content.Bytes())
+	f.saved = content.Bytes()
+	return replaceFile(f.path, f.saved)
 }
 
+// Restore undoes Save, unless someone else edited the file in the meantime.
 func (f *TenantFile) Restore() error {
+	current, err := os.ReadFile(f.path)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(current, f.saved) {
+		return fmt.Errorf("%s was edited in the meantime, so the access change in it was not undone", f.path)
+	}
 	return replaceFile(f.path, f.original)
 }
 

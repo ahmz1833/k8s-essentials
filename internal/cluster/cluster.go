@@ -22,6 +22,7 @@ type Cluster struct {
 
 type Settings struct {
 	Description         string   `json:"description,omitempty"`
+	Version             string   `json:"version,omitempty"`
 	Context             string   `json:"context"`
 	DefaultStorageClass string   `json:"defaultStorageClass,omitempty"`
 	PodCIDRs            []string `json:"podCIDRs,omitempty"`
@@ -72,12 +73,8 @@ func (s Settings) check() error {
 	return nil
 }
 
-// Load reads a cluster by its name in clusters/, or by a path such as examples/org-centralized.
-func Load(root, name string, operators []catalog.Operator) (*Cluster, error) {
-	dir := name
-	if !strings.ContainsRune(name, filepath.Separator) {
-		dir = filepath.Join(root, "clusters", name)
-	}
+// Load reads the cluster described in dir, using the charts and schemas in root.
+func Load(root, dir string, operators []catalog.Operator) (*Cluster, error) {
 	cluster := &Cluster{Dir: dir}
 	if err := read(root, "cluster", filepath.Join(dir, "cluster.yaml"), &cluster.Settings); err != nil {
 		return nil, err
@@ -109,7 +106,7 @@ func Load(root, name string, operators []catalog.Operator) (*Cluster, error) {
 		return nil, fmt.Errorf("%s: not in the catalog: %s", path, strings.Join(unknown, ", "))
 	}
 
-	platform, err := loadPlatform(root, filepath.Join(dir, "platform.yaml"))
+	platform, err := loadPlatform(root, dir)
 	hasPlatform := !errors.Is(err, fs.ErrNotExist)
 	if err != nil && hasPlatform {
 		return nil, err
@@ -131,9 +128,21 @@ func Load(root, name string, operators []catalog.Operator) (*Cluster, error) {
 	return cluster, cluster.resolveRequirements(root)
 }
 
-func loadPlatform(root, path string) (Release, error) {
+func loadPlatform(root, dir string) (Release, error) {
 	chart := filepath.Join(root, "charts", "platform")
-	values, err := loadValues(chart, path)
+	path := filepath.Join(dir, "platform.yaml")
+	values, err := readValues(path)
+	if err != nil {
+		return Release{}, err
+	}
+	dashboards, rules, err := readExtras(dir)
+	if err != nil {
+		return Release{}, err
+	}
+	values = merge(merge(values, nested("grafana.dashboards", dashboards)), nested("alerting.rules", rules))
+	if err := validateValues(chart, values); err != nil {
+		return Release{}, fmt.Errorf("%s: %w", path, err)
+	}
 	return Release{
 		Enabled:   true,
 		ChartPath: chart,
@@ -144,18 +153,7 @@ func loadPlatform(root, path string) (Release, error) {
 			Privileged: true,
 			Values:     values,
 		},
-	}, err
-}
-
-func loadValues(chart, path string) (map[string]any, error) {
-	values, err := readValues(path)
-	if err != nil {
-		return nil, err
-	}
-	if err := validateValues(chart, values); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	return values, nil
+	}, nil
 }
 
 func readValues(path string) (map[string]any, error) {

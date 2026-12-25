@@ -37,6 +37,9 @@ metadata:
   name: {{ .Values.name }}
   namespace: {{ $ops }}
 spec:
+  {{- with .Values.monitoring.version }}
+  clusterVersion: {{ . }}-cluster
+  {{- end }}
   retentionPeriod: {{ .Values.monitoring.retentionPeriod }}
   replicationFactor: {{ .Values.monitoring.replicationFactor }}
   vmstorage:
@@ -68,6 +71,9 @@ metadata:
   name: {{ .Values.name }}
   namespace: {{ $ops }}
 spec:
+  {{- with .Values.monitoring.version }}
+  image: {tag: {{ . }}}
+  {{- end }}
   replicaCount: 1
   scrapeInterval: 30s
   selectAllByDefault: true
@@ -93,6 +99,9 @@ metadata:
   name: {{ .Values.name }}
   namespace: {{ $ops }}
 spec:
+  {{- with .Values.monitoring.alertmanagerVersion }}
+  image: {tag: {{ . }}}
+  {{- end }}
   replicaCount: 1
   {{- with .Values.monitoring.alertmanagerConfigSecret }}
   configSecret: {{ . }}
@@ -108,6 +117,9 @@ metadata:
   name: {{ .Values.name }}
   namespace: {{ $ops }}
 spec:
+  {{- with .Values.monitoring.version }}
+  image: {tag: {{ . }}}
+  {{- end }}
   evaluationInterval: 30s
   selectAllByDefault: true
   ruleNamespaceSelector:
@@ -128,4 +140,14 @@ metadata:
   namespace: {{ $ops }}
 spec:
   {{- .Files.Get "files/rules.yaml" | nindent 2 }}
+{{- range $name, $rules := .Values.monitoring.rules }}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: custom-{{ $name }}
+  namespace: {{ $ops }}
+spec:
+  {{- toYaml $rules | nindent 2 }}
+{{- end }}
 {{- end }}

@@ -11,14 +11,10 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/spf13/cobra"
 
-	"github.com/ahmz1833/k8s-essentials/internal/catalog"
-	"github.com/ahmz1833/k8s-essentials/internal/cluster"
 	"github.com/ahmz1833/k8s-essentials/internal/deploy"
-	"github.com/ahmz1833/k8s-essentials/internal/run"
 	"github.com/ahmz1833/k8s-essentials/internal/schema"
 )
 
@@ -32,33 +28,38 @@ func main() {
 }
 
 func newCommand() *cobra.Command {
-	var root string
+	var place place
 	command := &cobra.Command{
 		Use:          "k8s-essentials",
 		Short:        "Bootstrap Kubernetes clusters and share them between tenants",
+		Version:      version(),
 		SilenceUsage: true,
+		PersistentPreRunE: func(*cobra.Command, []string) error {
+			return place.prepare()
+		},
 	}
-	command.PersistentFlags().StringVar(&root, "root", ".", "path to the k8s-essentials repository")
-	command.AddCommand(validateCommand(&root), diffCommand(&root), applyCommand(&root), exportCommand(&root), accessCommand(&root))
+	command.PersistentFlags().StringVar(&place.clusters, "clusters", "clusters", "folder that holds one folder per cluster")
+	command.PersistentFlags().StringVar(&place.root, "root", "", "use the catalog and charts in this copy of the k8s-essentials repository, not the built-in ones")
+	command.AddCommand(validateCommand(&place), diffCommand(&place), applyCommand(&place), exportCommand(&place), accessCommand(&place))
 	return command
 }
 
-func validateCommand(root *string) *cobra.Command {
+func validateCommand(place *place) *cobra.Command {
 	return &cobra.Command{
 		Use:   "validate [cluster...]",
 		Short: "Check the catalog, the schemas and any clusters given",
 		RunE: func(command *cobra.Command, clusters []string) error {
-			operators, err := catalog.Load(*root)
+			operators, err := place.catalog("")
 			if err != nil {
 				return err
 			}
 			for _, format := range []string{"cluster", "operators"} {
-				if _, err := schema.Load(filepath.Join(*root, "schemas", format+".schema.json")); err != nil {
+				if _, err := schema.Load(filepath.Join(place.root, "schemas", format+".schema.json")); err != nil {
 					return err
 				}
 			}
 			for _, name := range clusters {
-				if _, err := cluster.Load(*root, name, operators); err != nil {
+				if _, err := place.load(name); err != nil {
 					return err
 				}
 			}
@@ -68,7 +69,7 @@ func validateCommand(root *string) *cobra.Command {
 	}
 }
 
-func diffCommand(root *string) *cobra.Command {
+func diffCommand(place *place) *cobra.Command {
 	var only []string
 	command := &cobra.Command{
 		Use:   "diff <cluster>",
@@ -78,7 +79,7 @@ func diffCommand(root *string) *cobra.Command {
 			if err := checkOnlyFlag(command, only); err != nil {
 				return err
 			}
-			_, _, err := preview(command, *root, args[0], only)
+			_, _, err := preview(command, *place, args[0], only)
 			return err
 		},
 	}
@@ -86,7 +87,7 @@ func diffCommand(root *string) *cobra.Command {
 	return command
 }
 
-func applyCommand(root *string) *cobra.Command {
+func applyCommand(place *place) *cobra.Command {
 	var only []string
 	var yes bool
 	command := &cobra.Command{
@@ -97,7 +98,7 @@ func applyCommand(root *string) *cobra.Command {
 			if err := checkOnlyFlag(command, only); err != nil {
 				return err
 			}
-			deployer, plan, err := preview(command, *root, args[0], only)
+			deployer, plan, err := preview(command, *place, args[0], only)
 			if err != nil {
 				return err
 			}
@@ -125,13 +126,13 @@ func checkOnlyFlag(command *cobra.Command, only []string) error {
 	return nil
 }
 
-func exportCommand(root *string) *cobra.Command {
+func exportCommand(place *place) *cobra.Command {
 	return &cobra.Command{
 		Use:   "export <cluster> <folder>",
 		Short: "Write charts, values and a script to install them without this tool",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(command *cobra.Command, args []string) error {
-			deployer, err := newDeployer(command, *root, args[0])
+			deployer, err := newDeployer(command, *place, args[0])
 			if err != nil {
 				return err
 			}
@@ -144,44 +145,18 @@ func exportCommand(root *string) *cobra.Command {
 	}
 }
 
-func newDeployer(command *cobra.Command, root, name string) (deploy.Deployer, error) {
-	operators, err := catalog.Load(root)
-	if err != nil {
-		return deploy.Deployer{}, err
-	}
-	target, err := cluster.Load(root, name, operators)
-	if err != nil {
-		return deploy.Deployer{}, err
-	}
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		return deploy.Deployer{}, err
-	}
+func newDeployer(command *cobra.Command, place place, name string) (deploy.Deployer, error) {
 	out := command.OutOrStdout()
-	return deploy.Deployer{
-		Cluster:    target,
-		Runner:     run.Shell{Out: out},
-		Out:        out,
-		Color:      isTerminal(os.Stdout),
-		CacheDir:   filepath.Join(cache, "k8s-essentials"),
-		RetryDelay: 2 * time.Second,
-	}, nil
+	return place.deployer(name, out, isTerminal(os.Stdout))
 }
 
-func preview(command *cobra.Command, root, name string, only []string) (deploy.Deployer, *deploy.Plan, error) {
-	deployer, err := newDeployer(command, root, name)
+func preview(command *cobra.Command, place place, name string, only []string) (deploy.Deployer, *deploy.Plan, error) {
+	deployer, err := newDeployer(command, place, name)
 	if err != nil {
 		return deployer, nil, err
 	}
-	plan, err := deployer.Plan(command.Context(), only)
-	if err != nil {
-		return deployer, nil, err
-	}
-	changed, err := deployer.Diff(command.Context(), plan)
-	if err == nil && len(changed.Releases) == 0 {
-		_, err = fmt.Fprintln(command.OutOrStdout(), "No release changes.")
-	}
-	return deployer, changed, err
+	plan, err := deployer.Preview(command.Context(), only)
+	return deployer, plan, err
 }
 
 func confirm(command *cobra.Command, kubeContext string) bool {

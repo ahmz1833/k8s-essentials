@@ -10,7 +10,7 @@ import (
 const root = "../.."
 
 func TestRepositoryCatalogIsValid(t *testing.T) {
-	if _, err := Load(root); err != nil {
+	if _, err := Load(root, ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -19,7 +19,7 @@ func TestOperatorsInstallAfterTheirDependencies(t *testing.T) {
 	operators, err := Load(repository(t, map[string]string{
 		"app":  entry("app", "requires: [base]"),
 		"base": entry("base", ""),
-	}))
+	}), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestInvalidEntriesAreRejected(t *testing.T) {
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, err := Load(repository(t, test.files))
+			_, err := Load(repository(t, test.files), "")
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("got error %v, want one containing %q", err, test.want)
 			}
@@ -94,5 +94,24 @@ func write(t *testing.T, path, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestOwnOperatorsAreAddedAndWin(t *testing.T) {
+	builtIn := repository(t, map[string]string{"app": entry("app", ""), "base": entry("base", "")})
+	own := repository(t, map[string]string{
+		"app":  strings.Replace(entry("app", ""), "1.2.3", "2.0.0", 1),
+		"mine": entry("mine", "requires: [base]"),
+	})
+	operators, err := Load(builtIn, filepath.Join(own, "catalog", "operators"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	versions := map[string]string{}
+	for _, operator := range operators {
+		versions[operator.Name] = operator.Chart.Version
+	}
+	if len(operators) != 3 || versions["app"] != "2.0.0" || versions["mine"] == "" {
+		t.Fatalf("got %v", versions)
 	}
 }

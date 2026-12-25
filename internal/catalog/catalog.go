@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/mod/semver"
@@ -43,8 +44,8 @@ type ObjectRef struct {
 	Name       string `json:"name"`
 }
 
-// Load returns the operators in the repository at root, in install order.
-func Load(root string) ([]Operator, error) {
+// Load returns the operators in install order: the built-in ones in root, and your own in extra, which win over those of the same name.
+func Load(root, extra string) ([]Operator, error) {
 	format, err := schema.Load(filepath.Join(root, "schemas", "operator.schema.json"))
 	if err != nil {
 		return nil, err
@@ -56,6 +57,14 @@ func Load(root string) ([]Operator, error) {
 	if len(paths) == 0 {
 		return nil, fmt.Errorf("no operators found in %s", filepath.Join(root, "catalog", "operators"))
 	}
+	own, err := filepath.Glob(filepath.Join(extra, "*.yaml"))
+	if err != nil {
+		return nil, err
+	}
+	paths = slices.DeleteFunc(paths, func(path string) bool {
+		return slices.ContainsFunc(own, func(replacement string) bool { return filepath.Base(replacement) == filepath.Base(path) })
+	})
+	paths = append(paths, own...)
 
 	var operators []Operator
 	var problems []error

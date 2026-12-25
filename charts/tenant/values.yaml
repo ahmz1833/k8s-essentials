@@ -44,6 +44,8 @@ logging:
 
 monitoring:
   dedicated: false
+  version: ""
+  alertmanagerVersion: ""
   retentionPeriod: 14d
   replicationFactor: 1
   storage:
@@ -51,6 +53,7 @@ monitoring:
     size: 10Gi
     storageClassName: ""
   alertmanagerConfigSecret: ""
+  rules: {}
   grafana:
     image: docker.io/grafana/grafana:13.4.1
     host: ""
@@ -59,6 +62,7 @@ monitoring:
     storage:
       size: 1Gi
       storageClassName: ""
+    dashboards: {}
 
 postgres:
   enabled: false

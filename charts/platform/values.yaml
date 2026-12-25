@@ -10,6 +10,7 @@ certificates:
 
 metrics:
   enabled: true
+  version: ""
   retentionPeriod: 30d
   replicationFactor: 2
   storage:
@@ -20,22 +21,29 @@ metrics:
 alerting:
   enabled: true
   defaultRules: true
+  alertmanagerVersion: ""
   replicas: 2
   configSecret: ""
+  rules: {}
 
 grafana:
   enabled: true
   image: docker.io/grafana/grafana:13.4.1
+  logsPluginVersion: 0.36.1
   host: ""
   ingressClassName: traefik
   adminSecret: ""
   storage:
     size: 2Gi
     storageClassName: ""
+  dashboards: {}
 
 logging:
   enabled: true
+  fluentbit:
+    image: {}
   fluentd:
+    image: {}
     replicas: 1
     buffer:
       size: 10Gi
@@ -55,6 +63,7 @@ longhornLocal:
 
 juicefsDatabase:
   enabled: false
+  image: ""
   instances: 3
   size: 10Gi
   storageClassName: longhorn-local
