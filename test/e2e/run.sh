@@ -11,7 +11,7 @@ trap 'kind delete cluster --name "$name"; rm -rf "$work"' EXIT
 
 kind create cluster --name "$name" --wait 60s
 kubectl config rename-context "kind-$name" k8s-essentials-e2e
-bin/k8s-essentials apply test/e2e/cluster --yes
+bin/k8s-essentials --clusters test/e2e apply cluster --yes
 
 echo "Checking that a second diff finds nothing"
 bin/k8s-essentials diff test/e2e/cluster | tee "$work/diff"
@@ -33,6 +33,11 @@ has_logs() { from_grafana "http://victoria-logs.victoria-logs.svc:9428/select/lo
 echo "Checking that metrics and logs reach what Grafana reads"
 retry has_metrics
 retry has_logs
+
+echo "Checking that your own dashboards and rules are used"
+has_rule() { from_grafana "http://vmalert-central:8080/api/v1/rules" | grep -q OwnRule; }
+retry has_rule
+kubectl exec -n k8s-essentials deploy/grafana -- grep -q '"uid": "metrics"' /etc/grafana/custom-dashboards/own.json
 
 echo "Checking that a tenant's own monitoring sees its database and nobody else"
 query_team() { kubectl exec -n team-ops deploy/grafana -- wget -qO- "http://vmselect-team:8481/select/0/prometheus/api/v1/query?query=$1"; }

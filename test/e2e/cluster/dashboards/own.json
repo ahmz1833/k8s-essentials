@@ -1,0 +1,1 @@
+{"title": "Own", "uid": "own", "__inputs": [{"name": "DS", "pluginId": "prometheus"}], "panels": [{"type": "stat", "title": "Nodes", "datasource": {"uid": "${DS}"}, "targets": [{"expr": "count(kube_node_info)"}]}]}

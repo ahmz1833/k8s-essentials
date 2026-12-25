@@ -15,20 +15,30 @@ permissions:
 
 jobs:
   go:
-    name: Go
+    name: Go and UI
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
       - name: Module files are tidy
         run: go mod tidy -diff
       - uses: golangci/golangci-lint-action@v10.0.0
+      - run: make build
+      - name: Lint the UI
+        run: npm --prefix web run lint
       - name: Test
         run: make test
       - name: Known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Known vulnerabilities in the UI
+        run: npm --prefix web audit
 
   config:
     name: Catalog and schemas
@@ -61,6 +71,11 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
       - uses: azure/setup-helm@v5
       - uses: ./.github/actions/setup-kind
       - run: helm plugin install https://github.com/databus23/helm-diff --version "$HELM_DIFF_VERSION" --verify=false
@@ -80,6 +95,11 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
       - uses: azure/setup-helm@v5
       - uses: ./.github/actions/setup-kind
       - run: helm plugin install https://github.com/databus23/helm-diff --version "$HELM_DIFF_VERSION" --verify=false

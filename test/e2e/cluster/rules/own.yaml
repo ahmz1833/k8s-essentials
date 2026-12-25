@@ -1,0 +1,5 @@
+groups:
+  - name: own
+    rules:
+      - alert: OwnRule
+        expr: absent(kube_node_info)
