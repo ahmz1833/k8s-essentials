@@ -15,6 +15,9 @@ privileged: true
 values:
   credentials:
     existingSecret: velero
+  # The chart's placeholder location is invalid and fails the install.
+  configuration:
+    backupStorageLocation: []
   snapshotsEnabled: false
   deployNodeAgent: true
   # The tool applies CRDs itself, for every chart.

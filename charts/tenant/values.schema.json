@@ -39,7 +39,7 @@
           "quota": {
             "type": "object",
             "title": "Quota",
-            "description": "Replaces the tenant's limits in this namespace.",
+            "description": "Overrides single limits of the tenant's quota in this namespace.",
             "properties": {
               "requests.cpu": {
                 "type": [

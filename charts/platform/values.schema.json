@@ -211,7 +211,7 @@
             "buffer": {
               "type": "object",
               "title": "Buffer",
-              "description": "Keeps logs while the log store is unavailable.",
+              "description": "Keeps logs while the log store is unavailable. An apply can't resize it once Fluentd runs.",
               "additionalProperties": false,
               "properties": {
                 "size": {

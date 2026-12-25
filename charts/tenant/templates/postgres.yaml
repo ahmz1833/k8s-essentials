@@ -31,6 +31,10 @@ spec:
     synchronous:
       method: any
       number: 1
+      {{- if eq (int .Values.postgres.instances) 2 }}
+      # Waiting for the only standby would block writes whenever it restarts.
+      dataDurability: preferred
+      {{- end }}
   {{- end }}
   bootstrap:
     initdb:

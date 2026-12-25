@@ -74,6 +74,18 @@ tests:
       - equal: {path: spec.nodeMaintenanceWindow, value: {inProgress: true, reusePVC: false}}
       - equal: {path: spec.storage.storageClass, value: longhorn-local}
 
+  - it: rejects a Grafana host outside the tenant's domains
+    template: templates/grafana.yaml
+    set: {monitoring.dedicated: true, monitoring.grafana.host: grafana.notred.example.com}
+    asserts:
+      - failedTemplate: {errorPattern: "is not in one of the tenant's domains"}
+  - it: accepts a Grafana host in one of the tenant's domains
+    template: templates/grafana.yaml
+    documentSelector: {path: kind, value: Ingress}
+    set: {monitoring.dedicated: true, monitoring.grafana.host: grafana.red.example.org}
+    asserts:
+      - equal: {path: "spec.rules[0].host", value: grafana.red.example.org}
+
   - it: needs a destination for dedicated logs
     set: {logging.dedicated: true}
     asserts:

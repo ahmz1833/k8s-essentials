@@ -108,6 +108,14 @@ rules:
     resources: [certificates, issuers]
     verbs: *deploy
   {{- end }}
+  {{- if .Values.tenancy.postgres }}
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [databases, databaseroles, poolers, backups, scheduledbackups]
+    verbs: *deploy
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    verbs: [get, list, watch]
+  {{- end }}
 ---
 # Bound only where a tenant has its own VMAlert.
 apiVersion: rbac.authorization.k8s.io/v1

@@ -1,5 +1,14 @@
 {{- if .Values.monitoring.dedicated }}
 {{- $ops := printf "%s-ops" .Values.name }}
+{{- with .Values.monitoring.grafana.host }}
+{{- $owned := false }}
+{{- range $.Values.domains }}
+{{- $owned = or $owned (hasSuffix (printf ".%s" .) (printf ".%s" $.Values.monitoring.grafana.host)) }}
+{{- end }}
+{{- if not $owned }}
+{{- fail (printf "monitoring.grafana.host %s is not in one of the tenant's domains" .) }}
+{{- end }}
+{{- end }}
 {{- $existing := lookup "v1" "Secret" $ops "grafana-admin" }}
 apiVersion: v1
 kind: Secret
@@ -68,7 +77,7 @@ spec:
     metadata:
       labels: {app.kubernetes.io/name: grafana}
       annotations:
-        checksum/config: {{ .Values.monitoring | toJson | sha256sum }}
+        checksum/config: {{ .Chart.Version | sha256sum }}
     spec:
       automountServiceAccountToken: false
       securityContext:

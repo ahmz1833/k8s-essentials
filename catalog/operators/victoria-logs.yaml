@@ -18,10 +18,15 @@ values:
               matchLabels: {kubernetes.io/metadata.name: k8s-essentials}
   server:
     fullnameOverride: victoria-logs
+    # The volume of a StatefulSet can't be resized by an upgrade.
+    mode: deployment
     retentionPeriod: 14d
+    retentionMaxDiskUsagePercent: 80
     persistentVolume:
       enabled: true
       size: 20Gi
+      annotations:
+        helm.sh/resource-policy: keep
 schema:
   type: object
   properties:
@@ -34,11 +39,12 @@ schema:
           title: Keep logs for
           examples: [14d]
           pattern: "^[0-9]+(h|d|w|y)?$"
-        retentionDiskSpaceUsage:
-          type: string
-          title: Delete the oldest logs above
-          description: Set this below the volume size so the disk never fills up.
-          examples: [18GiB]
+        retentionMaxDiskUsagePercent:
+          type: integer
+          title: Delete the oldest logs above this disk usage (%)
+          description: Counts the whole disk, so with local-path it includes everything else on the node.
+          minimum: 1
+          maximum: 99
         persistentVolume:
           type: object
           title: Volume

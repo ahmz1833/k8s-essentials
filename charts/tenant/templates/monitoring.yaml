@@ -42,6 +42,12 @@ spec:
   vmstorage:
     replicaCount: {{ .Values.monitoring.storage.replicas }}
     storageDataPath: /storage
+    # Copies on one node would be lost together.
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        nodeTaintsPolicy: Honor
     storage:
       volumeClaimTemplate:
         spec:
@@ -53,9 +59,6 @@ spec:
               storage: {{ .Values.monitoring.storage.size }}
   vmselect:
     replicaCount: 1
-    extraArgs:
-      # With more than one copy of each sample, this keeps duplicates out of query results.
-      dedup.minScrapeInterval: 1ms
   vminsert:
     replicaCount: 1
 ---

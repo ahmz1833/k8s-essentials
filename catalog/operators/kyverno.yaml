@@ -8,6 +8,11 @@ chart:
   name: kyverno
   version: 3.10.0
 namespace: kyverno
+values:
+  kyverno-api:
+    # Removing the CRDs also deletes every policy. The chart already keeps the older kinds.
+    annotations:
+      helm.sh/resource-policy: keep
 schema:
   type: object
   properties:

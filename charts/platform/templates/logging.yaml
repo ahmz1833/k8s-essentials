@@ -1,4 +1,6 @@
 {{- if .Values.logging.enabled }}
+{{- $size := .Values.logging.fluentd.buffer.size }}
+{{- $mebibytes := mulf (regexFind "^[0-9.]+" $size) (get (dict "Mi" 1 "Gi" 1024 "Ti" 1048576) (regexFind "[A-Z]i$" $size)) }}
 apiVersion: logging.banzaicloud.io/v1beta1
 kind: Logging
 metadata:
@@ -74,6 +76,7 @@ spec:
       flush_interval: 5s
       retry_forever: true
       overflow_action: drop_oldest_chunk
-      total_limit_size: 8GB
+      # Leaves room on the volume, so old logs are dropped before it fills up.
+      total_limit_size: {{ mulf $mebibytes 0.8 | int }}m
   {{- end }}
 {{- end }}

@@ -56,6 +56,18 @@ tests:
       - notExists: {path: spec.postgresql}
       - equal: {path: spec.nodeMaintenanceWindow.reusePVC, value: true}
 
+  - it: keeps accepting writes while the only standby is down
+    template: templates/juicefs-database.yaml
+    set: {juicefsDatabase.enabled: true, juicefsDatabase.instances: 2}
+    asserts:
+      - equal: {path: spec.postgresql.synchronous.dataDurability, value: preferred}
+
+  - it: drops old logs before the buffer volume is full
+    template: templates/logging.yaml
+    documentSelector: {path: kind, value: ClusterOutput}
+    set: {logging.fluentd.buffer.size: 1.5Gi}
+    asserts:
+      - equal: {path: spec.http.buffer.total_limit_size, value: 1228m}
   - it: replaces VictoriaLogs with another log destination
     template: templates/logging.yaml
     documentSelector: {path: kind, value: ClusterOutput}

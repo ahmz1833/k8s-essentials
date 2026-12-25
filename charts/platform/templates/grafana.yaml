@@ -79,7 +79,7 @@ spec:
     metadata:
       labels: {app.kubernetes.io/name: grafana}
       annotations:
-        checksum/config: {{ .Values | toJson | sha256sum }}
+        checksum/config: {{ list .Chart.Version .Values.metrics.enabled $victoriaLogs .Values.logging.victoriaLogsUrl | toJson | sha256sum }}
         prometheus.io/scrape: "true"
         prometheus.io/port: "3000"
     spec:
