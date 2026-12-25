@@ -3,6 +3,11 @@ name: Release
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release to publish again, such as v0.1.0
+        required: true
 
 permissions: {}
 
@@ -12,6 +17,7 @@ concurrency:
 jobs:
   prepare:
     name: Prepare
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -30,13 +36,14 @@ jobs:
         if: steps.release.outputs.prs_created == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
+          # Evaluated even when the step is skipped.
+          BRANCH: ${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}
         run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
 
   publish:
     name: Publish
     needs: prepare
-    if: needs.prepare.outputs.created == 'true'
+    if: ${{ !cancelled() && (inputs.tag || needs.prepare.outputs.created == 'true') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -46,12 +53,12 @@ jobs:
       artifact-metadata: write
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ needs.prepare.outputs.tag }}
+      TAG: ${{ inputs.tag || needs.prepare.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
           # A branch could have the same name as the tag.
-          ref: ${{ needs.prepare.outputs.sha }}
+          ref: ${{ needs.prepare.outputs.sha || format('refs/tags/{0}', inputs.tag) }}
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -65,7 +72,7 @@ jobs:
       - uses: actions/attest@v4
         with:
           subject-path: dist/*
-      - run: gh release upload "$TAG" dist/*
+      - run: gh release upload "$TAG" dist/* --clobber
       - name: Push the charts
         run: |
           echo "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
