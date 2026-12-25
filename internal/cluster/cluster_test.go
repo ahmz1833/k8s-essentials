@@ -46,6 +46,7 @@ func TestInvalidConfigIsRejected(t *testing.T) {
 		"unsafe class name": {"{context: a, defaultStorageClass: 'a b'}", "", "defaultStorageClass"},
 		"one-copy default":  {"{context: a, defaultStorageClass: longhorn-local}", "", "longhorn-local"},
 		"unsafe version":    {"context: a", "logging-operator: {enabled: true, version: 6.5.0}", "oldest safe"},
+		"class made later":  {"context: a", "victoria-logs: {enabled: true, values: {server: {persistentVolume: {storageClassName: longhorn-local}}}}", "victoria-logs can't use longhorn-local"},
 		"value not allowed": {"context: a", "traefik: {enabled: true, values: {deployment: {replicas: 0}}}", "traefik"},
 	}
 	for name, test := range tests {

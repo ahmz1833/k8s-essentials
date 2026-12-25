@@ -58,6 +58,7 @@ const (
 	// AdminNamespace holds central services and the release records tenants must not read.
 	AdminNamespace  = "k8s-essentials"
 	PlatformRelease = "platform"
+	longhornLocal   = "longhorn-local"
 )
 
 type choice struct {
@@ -69,7 +70,7 @@ type choice struct {
 
 // check covers what the schema can't express.
 func (s Settings) check() error {
-	if s.DefaultStorageClass == "longhorn-local" {
+	if s.DefaultStorageClass == longhornLocal {
 		return errors.New("longhorn-local can't be the default StorageClass: it keeps one copy, for databases that replicate themselves")
 	}
 	for _, cidr := range s.PodCIDRs {
@@ -106,6 +107,10 @@ func Load(root, dir string, operators []catalog.Operator) (*Cluster, error) {
 		if err := operator.Validate(); err != nil {
 			return nil, fmt.Errorf("%s: %s: %w", path, operator.Name, err)
 		}
+		// The platform creates this class after the operators, so the first install would wait for it forever.
+		if picked.Enabled && mentions(operator.Values, longhornLocal) {
+			return nil, fmt.Errorf("%s: %s can't use %s, which is only for databases that replicate themselves: choose another StorageClass", path, operator.Name, longhornLocal)
+		}
 		cluster.Releases = append(cluster.Releases, Release{Operator: operator, Enabled: picked.Enabled, External: picked.External})
 	}
 	if len(choices) > 0 {
@@ -133,6 +138,16 @@ func Load(root, dir string, operators []catalog.Operator) (*Cluster, error) {
 	}
 	cluster.Releases = append(cluster.Releases, tenants...)
 	return cluster, cluster.resolveRequirements(root)
+}
+
+func mentions(value any, text string) bool {
+	switch value := value.(type) {
+	case map[string]any:
+		return slices.ContainsFunc(slices.Collect(maps.Values(value)), func(inner any) bool { return mentions(inner, text) })
+	case []any:
+		return slices.ContainsFunc(value, func(inner any) bool { return mentions(inner, text) })
+	}
+	return value == text
 }
 
 func loadPlatform(root, dir string) (Release, error) {

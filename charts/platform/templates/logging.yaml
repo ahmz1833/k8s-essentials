@@ -38,11 +38,21 @@ spec:
     storage.type: filesystem
   # Bounds what a node keeps on its own disk while Fluentd is unreachable.
   forwardOptions:
-    storage.total_limit_size: 2G
+    storage.total_limit_size: {{ .Values.logging.fluentbit.bufferLimit }}
   filterKubernetes:
     namespace_labels: "On"
-  tolerations:
-    - operator: Exists
+  {{- with .Values.logging.fluentbit.resources }}
+  resources: {{ toJson . }}
+  {{- end }}
+  {{- with .Values.logging.fluentbit.nodeSelector }}
+  nodeSelector: {{ toJson . }}
+  {{- end }}
+  {{- with .Values.logging.fluentbit.affinity }}
+  affinity: {{ toJson . }}
+  {{- end }}
+  {{- with .Values.logging.fluentbit.tolerations }}
+  tolerations: {{ toJson . }}
+  {{- end }}
 ---
 apiVersion: logging.banzaicloud.io/v1beta1
 kind: ClusterFlow

@@ -105,6 +105,16 @@ certificates: {enabled: true}
 grafana: {host: grafana.example.com}
 ```
 
+Fluent Bit runs on every node. To keep it off small or distant ones, limit it in `platform.yaml`; their logs are then not collected:
+
+```yaml
+logging:
+  fluentbit:
+    tolerations: [] # skips nodes with a taint
+    nodeSelector: {topology.kubernetes.io/region: home}
+    bufferLimit: 500M
+```
+
 Your own Grafana dashboards go in `clusters/my-cluster/dashboards/*.json`, and alert rules in `clusters/my-cluster/rules/*.yaml`, in the format of Prometheus rule files. Dashboards from grafana.com that read Prometheus data work unchanged. A tenant with dedicated monitoring has the same two folders under `tenants/<name>/`.
 
 Grafana's generated password is in the `grafana-admin` Secret:

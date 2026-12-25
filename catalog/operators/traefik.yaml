@@ -10,8 +10,9 @@ chart:
   version: 43.4.0
 namespace: traefik
 preinstalled:
-  apiVersion: apps/v1
-  kind: Deployment
+  # k3s can run Traefik as a Deployment or a DaemonSet, but always with this account.
+  apiVersion: v1
+  kind: ServiceAccount
   namespace: kube-system
   name: traefik
 values:

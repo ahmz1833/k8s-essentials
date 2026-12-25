@@ -74,6 +74,13 @@ tests:
       - equal: {path: spec.nodeMaintenanceWindow, value: {inProgress: true, reusePVC: false}}
       - equal: {path: spec.storage.storageClass, value: longhorn-local}
 
+  - it: runs the database only on the chosen nodes
+    template: templates/postgres.yaml
+    documentIndex: 0
+    set: {postgres: {enabled: true, nodeSelector: {zone: a}, tolerations: [{key: zone, operator: Exists}]}}
+    asserts:
+      - equal: {path: spec.affinity, value: {podAntiAffinityType: required, nodeSelector: {zone: a}, tolerations: [{key: zone, operator: Exists}]}}
+
   - it: rejects a Grafana host outside the tenant's domains
     template: templates/grafana.yaml
     set: {monitoring.dedicated: true, monitoring.grafana.host: grafana.notred.example.com}

@@ -18,6 +18,12 @@ spec:
     {{- end }}
   affinity:
     podAntiAffinityType: required
+    {{- with .Values.juicefsDatabase.nodeSelector }}
+    nodeSelector: {{ toJson . }}
+    {{- end }}
+    {{- with .Values.juicefsDatabase.tolerations }}
+    tolerations: {{ toJson . }}
+    {{- end }}
   # By default a lost volume is waited for forever; this clones a new copy on another node.
   # A single instance has nothing to clone, so it keeps its volume.
   nodeMaintenanceWindow:

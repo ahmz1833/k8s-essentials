@@ -271,6 +271,61 @@
                   "title": "Tag"
                 }
               }
+            },
+            "bufferLimit": {
+              "type": "string",
+              "title": "Buffer limit",
+              "description": "Disk space on each node for logs that Fluentd can't take yet, such as 500M.",
+              "pattern": "^[0-9]+[KMG]$"
+            },
+            "resources": {
+              "type": "object",
+              "title": "Resources",
+              "description": "Empty uses the operator's defaults.",
+              "properties": {
+                "requests": {
+                  "type": "object",
+                  "title": "Requests",
+                  "additionalProperties": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ]
+                  }
+                },
+                "limits": {
+                  "type": "object",
+                  "title": "Limits",
+                  "additionalProperties": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ]
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "nodeSelector": {
+              "type": "object",
+              "title": "Node labels",
+              "description": "Runs only on nodes with all of these labels. Logs of other nodes are not collected.",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "affinity": {
+              "type": "object",
+              "title": "Affinity",
+              "description": "Finer rules for choosing nodes, as in a pod."
+            },
+            "tolerations": {
+              "type": "array",
+              "title": "Tolerations",
+              "description": "Taints it may run on. The default is all of them.",
+              "items": {
+                "type": "object"
+              }
             }
           }
         },
@@ -405,6 +460,22 @@
           "title": "StorageClass",
           "description": "Empty uses the cluster default.",
           "x-ui-widget": "storage-class"
+        },
+        "nodeSelector": {
+          "type": "object",
+          "title": "Node labels",
+          "description": "Runs only on nodes with all of these labels.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "tolerations": {
+          "type": "array",
+          "title": "Tolerations",
+          "description": "Taints it may run on.",
+          "items": {
+            "type": "object"
+          }
         },
         "credentialsSecret": {
           "type": "string",

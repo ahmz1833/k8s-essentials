@@ -70,6 +70,8 @@ postgres:
   instances: 3
   size: 10Gi
   storageClassName: longhorn-local
+  nodeSelector: {}
+  tolerations: []
   resources:
     requests: {cpu: 100m, memory: 512Mi}
     limits: {cpu: "1", memory: 1Gi}

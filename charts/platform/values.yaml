@@ -43,6 +43,11 @@ logging:
   enabled: true
   fluentbit:
     image: {}
+    bufferLimit: 2G
+    resources: {}
+    nodeSelector: {}
+    affinity: {}
+    tolerations: [{operator: Exists}]
   fluentd:
     image: {}
     replicas: 1
@@ -68,6 +73,8 @@ juicefsDatabase:
   instances: 3
   size: 10Gi
   storageClassName: longhorn-local
+  nodeSelector: {}
+  tolerations: []
   credentialsSecret: juicefs-database
 
 networkPolicy:
