@@ -1,0 +1,144 @@
+package catalog
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"sigs.k8s.io/yaml"
+
+	"github.com/ahmz1833/k8s-essentials/internal/schema"
+)
+
+type Operator struct {
+	Name         string         `json:"name"`
+	Title        string         `json:"title"`
+	Description  string         `json:"description"`
+	Category     string         `json:"category"`
+	Homepage     string         `json:"homepage"`
+	Chart        Chart          `json:"chart"`
+	Namespace    string         `json:"namespace"`
+	Privileged   bool           `json:"privileged,omitempty"`
+	After        []string       `json:"after,omitempty"`
+	Preinstalled *ObjectRef     `json:"preinstalled,omitempty"`
+	Values       map[string]any `json:"values,omitempty"`
+	Schema       map[string]any `json:"schema"`
+}
+
+type Chart struct {
+	Repository string `json:"repository"`
+	Name       string `json:"name"`
+	Version    string `json:"version"`
+}
+
+type ObjectRef struct {
+	APIVersion string `json:"apiVersion"`
+	Kind       string `json:"kind"`
+	Namespace  string `json:"namespace"`
+	Name       string `json:"name"`
+}
+
+// Load returns the operators in the repository at root, in install order.
+func Load(root string) ([]Operator, error) {
+	format, err := schema.Load(filepath.Join(root, "schemas", "operator.schema.json"))
+	if err != nil {
+		return nil, err
+	}
+	paths, err := filepath.Glob(filepath.Join(root, "catalog", "operators", "*.yaml"))
+	if err != nil {
+		return nil, err
+	}
+	if len(paths) == 0 {
+		return nil, fmt.Errorf("no operators found in %s", filepath.Join(root, "catalog", "operators"))
+	}
+
+	var operators []Operator
+	var problems []error
+	for _, path := range paths {
+		operator, err := loadOperator(path, format)
+		if err != nil {
+			problems = append(problems, fmt.Errorf("%s: %w", path, err))
+			continue
+		}
+		operators = append(operators, operator)
+	}
+	if len(problems) > 0 {
+		return nil, errors.Join(problems...)
+	}
+	return installOrder(operators)
+}
+
+func loadOperator(path string, format *schema.Schema) (Operator, error) {
+	var operator Operator
+	document, err := schema.ReadYAML(path)
+	if err != nil {
+		return operator, err
+	}
+	if err := format.Validate(document); err != nil {
+		return operator, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return operator, err
+	}
+	if err := yaml.UnmarshalStrict(data, &operator); err != nil {
+		return operator, err
+	}
+	if want := strings.TrimSuffix(filepath.Base(path), ".yaml"); operator.Name != want {
+		return operator, fmt.Errorf("name is %q but the file name says %q", operator.Name, want)
+	}
+
+	settings, err := schema.Compile(operator.Name, operator.Schema)
+	if err != nil {
+		return operator, err
+	}
+	values := operator.Values
+	if values == nil {
+		values = map[string]any{}
+	}
+	if err := settings.Validate(values); err != nil {
+		return operator, fmt.Errorf("default values: %w", err)
+	}
+	return operator, nil
+}
+
+func installOrder(operators []Operator) ([]Operator, error) {
+	known := map[string]bool{}
+	for _, operator := range operators {
+		known[operator.Name] = true
+	}
+	for _, operator := range operators {
+		for _, name := range operator.After {
+			if !known[name] {
+				return nil, fmt.Errorf("%s: after lists unknown operator %q", operator.Name, name)
+			}
+		}
+	}
+
+	placed := map[string]bool{}
+	ordered := make([]Operator, 0, len(operators))
+	for len(ordered) < len(operators) {
+		before := len(ordered)
+		for _, operator := range operators {
+			if !placed[operator.Name] && allPlaced(operator.After, placed) {
+				placed[operator.Name] = true
+				ordered = append(ordered, operator)
+			}
+		}
+		if len(ordered) == before {
+			return nil, errors.New("operators wait for each other: check their after lists")
+		}
+	}
+	return ordered, nil
+}
+
+func allPlaced(names []string, placed map[string]bool) bool {
+	for _, name := range names {
+		if !placed[name] {
+			return false
+		}
+	}
+	return true
+}

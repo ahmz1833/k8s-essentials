@@ -1,0 +1,105 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Operator",
+  "description": "One catalog entry in catalog/operators, named after its file.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "title", "description", "category", "homepage", "chart", "namespace", "schema"],
+  "definitions": {
+    "name": {
+      "type": "string",
+      "maxLength": 53,
+      "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+    }
+  },
+  "properties": {
+    "name": {
+      "$ref": "#/definitions/name"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "category": {
+      "enum": ["networking", "tls-secrets", "metrics", "logging", "core", "backup-security"]
+    },
+    "homepage": {
+      "type": "string",
+      "pattern": "^https://"
+    },
+    "chart": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "name", "version"],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "pattern": "^(https|oci)://"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "description": "Exact version, never a range.",
+          "pattern": "^v?[0-9]+\\.[0-9]+\\.[0-9]+([-+].+)?$"
+        }
+      }
+    },
+    "namespace": {
+      "$ref": "#/definitions/name"
+    },
+    "privileged": {
+      "type": "boolean",
+      "description": "Whether the namespace needs the privileged Pod Security level.",
+      "default": false
+    },
+    "after": {
+      "type": "array",
+      "description": "Operators that must be installed first when they are enabled.",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/definitions/name"
+      }
+    },
+    "preinstalled": {
+      "type": "object",
+      "description": "Object that shows a distribution already ships this component.",
+      "additionalProperties": false,
+      "required": ["apiVersion", "kind", "namespace", "name"],
+      "properties": {
+        "apiVersion": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "values": {
+      "type": "object",
+      "description": "Default chart values."
+    },
+    "schema": {
+      "type": "object",
+      "description": "JSON Schema (draft-07) for the settings shown as a form. Other chart values remain available as YAML.",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "const": "object"
+        }
+      }
+    }
+  }
+}

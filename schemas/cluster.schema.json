@@ -1,0 +1,32 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Cluster",
+  "description": "Connection settings for one cluster, stored in cluster.yaml.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["context"],
+  "properties": {
+    "description": {
+      "type": "string",
+      "title": "Description"
+    },
+    "context": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Kubeconfig context",
+      "description": "Name of a context in your local kubeconfig. Credentials are never copied here.",
+      "x-ui-widget": "kube-context"
+    },
+    "podCIDRs": {
+      "type": "array",
+      "title": "Pod CIDRs",
+      "description": "Pod address ranges. Tenant egress excludes them so that open internet access does not include other namespaces.",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F.:]+/[0-9]{1,3}$",
+        "examples": ["10.42.0.0/16"]
+      }
+    }
+  }
+}
