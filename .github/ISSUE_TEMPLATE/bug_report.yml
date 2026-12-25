@@ -1,0 +1,30 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what did you expect?
+    validations: {required: true}
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration
+      description: The files or values that matter. Remove secrets, emails and private domains.
+      render: yaml
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Command output or logs
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: k8s-essentials version or commit
+    validations: {required: true}
+  - type: input
+    id: cluster
+    attributes:
+      label: Kubernetes version, distribution and CNI
+    validations: {required: true}
