@@ -19,16 +19,22 @@ type Person struct {
 type TenantFile struct {
 	path     string
 	original []byte
-	saved    []byte
+	// onDisk is what the file should hold now, unless someone else edits it.
+	onDisk   []byte
 	document yaml.Node
 }
 
 func OpenTenant(clusterDir, tenant string) (*TenantFile, error) {
-	file := &TenantFile{path: filepath.Join(clusterDir, "tenants", tenant+".yaml")}
-	var err error
-	if file.original, err = os.ReadFile(file.path); err != nil {
+	// A file shared through a link stays shared.
+	path, err := filepath.EvalSymlinks(filepath.Join(clusterDir, "tenants", tenant+".yaml"))
+	if err != nil {
 		return nil, err
 	}
+	file := &TenantFile{path: path}
+	if file.original, err = os.ReadFile(path); err != nil {
+		return nil, err
+	}
+	file.onDisk = file.original
 	if err := yaml.Unmarshal(file.original, &file.document); err != nil {
 		return nil, fmt.Errorf("%s: %w", file.path, err)
 	}
@@ -82,6 +88,7 @@ func (f *TenantFile) SetExpiry(identity, date string) {
 	}
 }
 
+// Save fails if someone else edited the file in the meantime.
 func (f *TenantFile) Save() error {
 	var content bytes.Buffer
 	encoder := yaml.NewEncoder(&content)
@@ -89,20 +96,30 @@ func (f *TenantFile) Save() error {
 	if err := encoder.Encode(&f.document); err != nil {
 		return err
 	}
-	f.saved = content.Bytes()
-	return replaceFile(f.path, f.saved)
+	return f.replace(content.Bytes())
 }
 
 // Restore undoes Save, unless someone else edited the file in the meantime.
 func (f *TenantFile) Restore() error {
+	if err := f.replace(f.original); err != nil {
+		return fmt.Errorf("the access change was not undone: %w", err)
+	}
+	return nil
+}
+
+func (f *TenantFile) replace(content []byte) error {
 	current, err := os.ReadFile(f.path)
 	if err != nil {
 		return err
 	}
-	if !bytes.Equal(current, f.saved) {
-		return fmt.Errorf("%s was edited in the meantime, so the access change in it was not undone", f.path)
+	if !bytes.Equal(current, f.onDisk) {
+		return fmt.Errorf("%s was edited in the meantime", f.path)
 	}
-	return replaceFile(f.path, f.original)
+	if err := replaceFile(f.path, content); err != nil {
+		return err
+	}
+	f.onDisk = content
+	return nil
 }
 
 func (f *TenantFile) add(key string, value any) error {

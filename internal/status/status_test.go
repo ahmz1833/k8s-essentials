@@ -92,3 +92,19 @@ func TestChartVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestSuspendedBackupsDoNotCount(t *testing.T) {
+	report, err := Read(t.Context(), fake{
+		"version -o json":              `{"serverVersion":{"gitVersion":"v1.33.2"}}`,
+		"helm list":                    `[]`,
+		"get customresourcedefinition": "found",
+		"-o json --request-timeout=20s clusters.postgresql.cnpg.io":         `{"items":[{"metadata":{"namespace":"a","name":"on"}},{"metadata":{"namespace":"a","name":"off"}}]}`,
+		"-o json --request-timeout=20s scheduledbackups.postgresql.cnpg.io": `{"items":[{"metadata":{"namespace":"a"},"spec":{"cluster":{"name":"on"}}},{"metadata":{"namespace":"a"},"spec":{"suspend":true,"cluster":{"name":"off"}}}]}`,
+	}, &cluster.Cluster{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Databases) != 2 || !report.Databases[0].Backup || report.Databases[1].Backup {
+		t.Errorf("got %+v", report.Databases)
+	}
+}

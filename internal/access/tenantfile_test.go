@@ -92,3 +92,21 @@ func TestRemoveMatchesOnlyTheExactIdentity(t *testing.T) {
 	}
 	expect(t, path, "users:\n  - identity: ann@example.com-bbbbbb\n    role: editor\n")
 }
+
+func TestAnotherEditIsNeverOverwritten(t *testing.T) {
+	file, path := open(t, tenantYAML)
+	if err := file.AddPipeline("gitlab-cccccc"); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Save(); err != nil {
+		t.Fatal(err)
+	}
+	const other = "namespaces: []\n"
+	if err := os.WriteFile(path, []byte(other), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if file.Save() == nil || file.Restore() == nil {
+		t.Error("the other edit was overwritten")
+	}
+	expect(t, path, other)
+}

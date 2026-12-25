@@ -350,6 +350,7 @@ func (r reader) databases(ctx context.Context) ([]Database, error) {
 		Items []struct {
 			Metadata metadata `json:"metadata"`
 			Spec     struct {
+				Suspend bool `json:"suspend"`
 				Cluster struct {
 					Name string `json:"name"`
 				} `json:"cluster"`
@@ -367,7 +368,7 @@ func (r reader) databases(ctx context.Context) ([]Database, error) {
 			Instances: item.Spec.Instances, Ready: item.Status.ReadyInstances,
 		}
 		for _, schedule := range schedules.Items {
-			if schedule.Metadata.Namespace == database.Namespace && schedule.Spec.Cluster.Name == database.Name {
+			if !schedule.Spec.Suspend && schedule.Metadata.Namespace == database.Namespace && schedule.Spec.Cluster.Name == database.Name {
 				database.Backup = true
 			}
 		}
