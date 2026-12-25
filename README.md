@@ -5,7 +5,7 @@
 
 Bootstrap a Kubernetes cluster with the operators, monitoring and logging it needs, then share it safely between teams. Everything is plain Helm, managed from the command line or a local web UI.
 
-> **Early development.** Operators, the platform and tenants can be installed. Credential management and the UI are still to come.
+> **Early development.** Everything works from the command line. The UI is still to come.
 
 ## How it fits together
 
@@ -73,7 +73,7 @@ kubectl get secret grafana-admin -n k8s-essentials -o jsonpath='{.data.password}
 
 ### Tenants
 
-Add one file per tenant. Its name is the tenant's name:
+Add one file per tenant. Its name is the tenant's name. The tool creates the namespaces, and refuses to take over one that already exists:
 
 ```yaml
 # clusters/my-cluster/tenants/alpha.yaml
@@ -94,6 +94,28 @@ podCIDRs: [10.42.0.0/16] # k3s default
 Settings for every tenant go in `tenant-defaults.yaml`. See the [defaults](charts/tenant/values.yaml) and the [multi-tenant example](examples/multitenant-paas).
 
 Uninstalling a tenant removes its access but keeps its namespaces, workloads, network isolation and database. Delete the namespaces yourself when you no longer need the data.
+
+### Access
+
+Give a person or a pipeline its own kubeconfig for a tenant:
+
+```sh
+bin/k8s-essentials access add-user my-cluster alpha alice@example.com --role editor
+bin/k8s-essentials access add-pipeline my-cluster alpha gitlab
+```
+
+Each command records the new identity in the tenant's file, shows what changes in the cluster, and applies it after you confirm. Every identity ends in 6 random characters, such as `alice@example.com-8f2a9c`; the other commands need the full name:
+
+| Command | Does |
+|---|---|
+| `access list my-cluster` | Shows every identity, its role, and its expiry or age |
+| `access rotate my-cluster alpha <identity>` | Issues a new kubeconfig and ends the old one. `--keep-old` keeps both until you revoke the old one |
+| `access revoke my-cluster alpha <identity>` | Ends access at once |
+| `access kubeconfig my-cluster alpha <pipeline>` | Creates a pipeline's kubeconfig again |
+
+- **People** get a client certificate, valid for a year or for as long as the cluster allows. Its key is stored nowhere else, so rotate it if it's lost. Some managed clusters don't sign client certificates.
+- **Pipelines** get a token that works until you revoke it. To store it straight in a CI secret, add `--out -` to `access kubeconfig` and pipe the output.
+- If you reach the API through a tunnel or a local address, set the one others should use as `apiServer` in `cluster.yaml`.
 
 ### Use Helm directly
 
@@ -171,7 +193,7 @@ Passwords and API keys go in `clusters/my-cluster/secrets.sops.yaml` as ordinary
 - [x] Operator catalog with `diff` and `apply`
 - [x] Platform chart
 - [x] Tenant chart
-- [ ] User and CI/CD credentials
+- [x] User and CI/CD credentials
 - [ ] Local web UI
 - [ ] First release
 

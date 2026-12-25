@@ -3,4 +3,4 @@ domains: [red.example.com]
 users:
   - {identity: ann@example.com-aaaaaa, role: editor}
   - {identity: bob@example.com-bbbbbb, role: viewer}
-pipelines: [old-111111, new-222222]
+pipelines: [deploy-111111]

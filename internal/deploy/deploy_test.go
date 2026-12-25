@@ -3,6 +3,7 @@ package deploy
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -334,8 +335,7 @@ func TestTenantNamespacesCanBeAdoptedByHelm(t *testing.T) {
 	admin, tenant := release("platform"), release("tenant-red")
 	admin.Namespace, admin.Privileged = "admin", true
 	tenant.Namespace, tenant.Tenant, tenant.TenantNamespaces = "admin", "red", []string{"red"}
-	deployer, _ := newDeployer(t, admin, tenant)
-	manifest, err := deployer.namespaces()
+	manifest, err := namespaceList([]cluster.Release{admin, tenant})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,5 +361,85 @@ func TestPartialInstallNeedsWhatItDependsOn(t *testing.T) {
 	runner.answers["helm list"] = `[{"name":"base","namespace":"base-system","status":"deployed"}]`
 	if _, err := deployer.Plan(t.Context(), []string{"app"}); err != nil {
 		t.Fatalf("already installed: %v", err)
+	}
+}
+
+func TestTenantsNeverTakeOverOthersNamespaces(t *testing.T) {
+	tenant := release("tenant-red")
+	tenant.Tenant, tenant.TenantNamespaces = "red", []string{"red"}
+	deployer, runner := newDeployer(t, tenant)
+	existing := `{"items":[{"metadata":{"name":"red","annotations":{"meta.helm.sh/release-name":"%s"}}}]}`
+
+	runner.answers["get namespaces"] = fmt.Sprintf(existing, "tenant-red")
+	if _, err := deployer.Plan(t.Context(), nil); err != nil {
+		t.Fatalf("its own namespace: %v", err)
+	}
+	for _, owner := range []string{"", "tenant-blue"} {
+		runner.answers["get namespaces"] = fmt.Sprintf(existing, owner)
+		if _, err := deployer.Plan(t.Context(), nil); err == nil || !strings.Contains(err.Error(), "does not belong to tenant-red") {
+			t.Fatalf("owner %q: got error %v", owner, err)
+		}
+	}
+}
+
+func TestPartialInstallLeavesTheRestAlone(t *testing.T) {
+	app, other := release("app"), release("other")
+	deployer, runner := newDeployer(t, app, other)
+	deployer.Cluster.Settings.DefaultStorageClass = "disk"
+	runner.answers["get storageclass"] = `{"items":[{"metadata":{"name":"disk"}}]}`
+	runner.answers["sops decrypt"] = "metadata: {name: a, namespace: app-system}\n---\nmetadata: {name: b, namespace: other-system}\n"
+	if err := os.WriteFile(deployer.Cluster.SecretsPath(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := deployer.Plan(t.Context(), []string{"app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := deployer.Apply(t.Context(), plan); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range runner.streams {
+		if text := command.String() + string(command.Stdin); strings.Contains(text, "other") || strings.Contains(text, "storageclass") {
+			t.Errorf("touched more than app: %s", text)
+		}
+	}
+	if len(runner.streams) != 3 {
+		t.Errorf("got %d commands, want the namespace, the secret and the release", len(runner.streams))
+	}
+}
+
+func TestPickingOnlyASkippedReleaseChangesNothing(t *testing.T) {
+	shipped := release("traefik")
+	shipped.Preinstalled = &catalog.ObjectRef{Kind: "Deployment", Namespace: "kube-system", Name: "traefik"}
+	deployer, runner := newDeployer(t, shipped, release("other"))
+	runner.answers["get Deployment traefik"] = "deployment.apps/traefik"
+	plan, err := deployer.Plan(t.Context(), []string{"traefik"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := deployer.Apply(t.Context(), plan); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range runner.streams {
+		if strings.Contains(string(command.Stdin), "other") {
+			t.Errorf("touched other: %s", command.Stdin)
+		}
+	}
+}
+
+func TestRunsWithDifferentValuesDoNotShareAFile(t *testing.T) {
+	deployer, _ := newDeployer(t)
+	first, second := release("app"), release("app")
+	second.Values = map[string]any{"replicas": 2}
+	var paths []string
+	for _, r := range []cluster.Release{first, second, first} {
+		path, err := deployer.cacheValues(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, path)
+	}
+	if paths[0] == paths[1] || paths[0] != paths[2] {
+		t.Fatalf("got %v", paths)
 	}
 }

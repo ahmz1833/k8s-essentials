@@ -1,4 +1,4 @@
 description: Throwaway cluster created by run.sh
-context: kind-k8s-essentials-e2e
+context: k8s-essentials-e2e
 defaultStorageClass: nfs
 podCIDRs: [10.244.0.0/16]

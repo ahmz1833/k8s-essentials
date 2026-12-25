@@ -20,6 +20,16 @@ type tenantValues struct {
 	Monitoring struct {
 		Dedicated bool `json:"dedicated"`
 	} `json:"monitoring"`
+	Access
+}
+
+type Access struct {
+	Users []struct {
+		Identity string `json:"identity"`
+		Role     string `json:"role"`
+		Expires  string `json:"expires"`
+	} `json:"users"`
+	Pipelines []string `json:"pipelines"`
 }
 
 func loadTenants(root, dir string, podCIDRs []string) ([]Release, error) {
@@ -31,13 +41,14 @@ func loadTenants(root, dir string, podCIDRs []string) ([]Release, error) {
 	if err != nil {
 		return nil, err
 	}
-	fromCluster := map[string]any{}
-	if len(podCIDRs) > 0 {
-		fromCluster["network"] = map[string]any{"podCIDRs": podCIDRs}
+	for _, key := range []string{"users", "pipelines"} {
+		if shared[key] != nil {
+			return nil, fmt.Errorf("tenant-defaults.yaml can't hold %s, because a tenant's own list would replace them", key)
+		}
 	}
 	var tenants []Release
 	for _, file := range files {
-		tenant, err := loadTenant(root, file, merge(fromCluster, shared))
+		tenant, err := loadTenant(root, file, shared, podCIDRs)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", file, err)
 		}
@@ -46,7 +57,7 @@ func loadTenants(root, dir string, podCIDRs []string) ([]Release, error) {
 	return tenants, nil
 }
 
-func loadTenant(root, file string, shared map[string]any) (Release, error) {
+func loadTenant(root, file string, shared map[string]any, podCIDRs []string) (Release, error) {
 	own, err := readValues(file)
 	if err != nil {
 		return Release{}, err
@@ -58,7 +69,14 @@ func loadTenant(root, file string, shared map[string]any) (Release, error) {
 	if own["name"] != name {
 		return Release{}, fmt.Errorf("the tenant is named %v, but the file %s", own["name"], name)
 	}
-	values, err := plain(merge(shared, own))
+	combined := merge(shared, own)
+	if lookup(combined, "network.podCIDRs") != nil {
+		return Release{}, errors.New("set podCIDRs in cluster.yaml: they are the same for every tenant")
+	}
+	if len(podCIDRs) > 0 {
+		combined = merge(combined, map[string]any{"network": map[string]any{"podCIDRs": podCIDRs}})
+	}
+	values, err := plain(combined)
 	if err != nil {
 		return Release{}, err
 	}
@@ -73,6 +91,7 @@ func loadTenant(root, file string, shared map[string]any) (Release, error) {
 	release := Release{
 		Enabled:   true,
 		Tenant:    name,
+		Access:    &settings.Access,
 		ChartPath: chart,
 		Operator:  catalog.Operator{Name: "tenant-" + name, Namespace: AdminNamespace, Values: values},
 	}

@@ -7,6 +7,8 @@ chart:
   repository: oci://ghcr.io/kube-logging/helm-charts
   name: logging-operator
   version: 6.10.0
+  # Older versions let anyone who can edit a Flow run code in Fluentd (CVE-2026-54680).
+  minVersion: 6.6.0
 namespace: logging-operator
 schema:
   type: object

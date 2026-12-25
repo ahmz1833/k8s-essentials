@@ -52,11 +52,13 @@ func TestInvalidTenantsAreRejected(t *testing.T) {
 		want  string
 	}{
 		"no pod addresses":        {map[string]string{"cluster.yaml": "context: a", "tenants/red.yaml": red}, "podCIDRs"},
+		"own pod addresses":       {map[string]string{"tenants/red.yaml": "{namespaces: [{name: red}], network: {podCIDRs: [192.0.2.0/24]}}"}, "cluster.yaml"},
 		"another name":            {map[string]string{"tenants/blue.yaml": "{name: red, namespaces: [{name: red}]}"}, "named red"},
 		"reserved namespace":      {map[string]string{"tenants/red.yaml": "namespaces: [{name: kube-system}]"}, "namespaces"},
 		"namespace of operator":   {map[string]string{"tenants/red.yaml": "namespaces: [{name: traefik}]"}, "traefik and tenant-red"},
 		"namespace used twice":    {map[string]string{"tenants/red.yaml": red, "tenants/blue.yaml": "namespaces: [{name: red}]"}, "both use the namespace red"},
 		"domain within another's": {map[string]string{"tenants/red.yaml": red, "tenants/blue.yaml": "{namespaces: [{name: blue}], domains: [x.red.example.com]}"}, "overlaps"},
+		"people in the defaults":  {map[string]string{"tenant-defaults.yaml": "pipelines: [ci-aaaaaa]", "tenants/red.yaml": red}, "can't hold pipelines"},
 		"identity without a hash": {map[string]string{"tenants/red.yaml": "{namespaces: [{name: red}], users: [{identity: a@example.com, role: editor}]}"}, "identity"},
 	}
 	for name, test := range tests {

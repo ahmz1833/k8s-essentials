@@ -12,7 +12,7 @@ You need Go and [golangci-lint](https://golangci-lint.run). Chart tests need Hel
 | `make lint` | Go lint |
 | `make validate` | Operator catalog, schemas and examples |
 | `make charts` | Chart lint and tests |
-| `make isolation CLUSTER=calico` | Tenant isolation on a real network; also runs with `k3s` |
+| `make isolation CLUSTER=calico` | Tenant isolation and credentials on a real network; also runs with `k3s` |
 | `make e2e` | Installing operators, the platform and a tenant on a throwaway cluster |
 
 With Podman, set `KIND_EXPERIMENTAL_PROVIDER=podman`.

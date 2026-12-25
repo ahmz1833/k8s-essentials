@@ -16,7 +16,8 @@ Releases install in this order, each waiting until the one before is ready: stor
 - A catalog entry names the operators it `requires`; they are installed first.
 - Each chart has a `requires.yaml` that maps its features to the operators and platform features they need.
 - Everything missing is reported together, before the cluster is changed. `external: true` marks an operator that was installed by other means.
-- `--only` refuses a release whose dependencies are neither selected nor installed.
+- `--only` refuses a release whose dependencies are neither selected nor installed. It also limits namespaces and Secrets to the selected releases.
+- A tenant can't take over a namespace that exists already or belongs to another tenant, because its people would get access to what runs there.
 - Secrets are created before the releases that read them, including those in tenant namespaces.
 
 JuiceFS is the one exception. Its driver is installed with the other storage, but its volumes mount only once the platform has started the metadata database. Kubernetes keeps retrying until then.
@@ -154,9 +155,11 @@ Tenants are expected to be teams you know, not hostile strangers:
 
 ## Credentials
 
-- **People** get a client certificate for `<email>-<6 hex characters>`, such as `alice@example.com-8f2a9c`, valid for 365 days. The tenant file records the identity, role and expiry. The private key is shown once and never stored.
+- **People** get a client certificate for `<email>-<6 hex characters>`, such as `alice@example.com-8f2a9c`, valid for 365 days or as long as the cluster allows. The tool creates the key and has the cluster sign it through a `CertificateSigningRequest`. The tenant file records the identity, role and expiry; the key is written only to the kubeconfig handed out.
 - **Pipelines** get one ServiceAccount each in `ci-identities`, such as `team-alpha-gitlab-3d91e4`. Its token doesn't expire, so its age is shown.
 - **Rotating** creates an identity with a new hash and removes the old one, at once or after an overlap.
+- Every change edits the tenant file and applies it, so the file always lists who has access. If the change is refused or fails before it starts, the file is restored.
+- `tenant-defaults.yaml` can't list people or pipelines, because a tenant's own list would silently replace them.
 - **Revoking** removes the identity from every binding. Kubernetes still accepts the certificate until it expires, but it grants nothing beyond what every authenticated user has. For this reason nothing may be bound to the `tenants` group.
 
 ## Local UI
@@ -177,7 +180,7 @@ Each directory in `clusters/` or `examples/` holds:
 
 | File | Contains |
 |---|---|
-| `cluster.yaml` | Kubeconfig context, pod CIDRs and default StorageClass |
+| `cluster.yaml` | Kubeconfig context, public API address, pod CIDRs and default StorageClass |
 | `operators.yaml` | Enabled operators and their values |
 | `platform.yaml` | Platform chart values |
 | `tenant-defaults.yaml` | Values shared by every tenant |

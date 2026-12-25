@@ -31,7 +31,7 @@ func (d Deployer) Export(ctx context.Context, dir string) error {
 	if err := os.MkdirAll(charts, 0o750); err != nil {
 		return err
 	}
-	namespaces, err := d.namespaces()
+	namespaces, err := namespaceList(releases)
 	if err != nil {
 		return err
 	}
@@ -45,6 +45,7 @@ func (d Deployer) Export(ctx context.Context, dir string) error {
 	fmt.Fprintln(script, "set -eu")
 	fmt.Fprintln(script, `cd "$(dirname "$0")"`)
 	fmt.Fprintf(script, "CONTEXT=${CONTEXT:-%s}\n\n", run.Quote(d.Cluster.Settings.Context))
+	exportChecks(releases, script)
 	fmt.Fprintln(script, apply("namespaces.json"))
 	if err := d.exportSecrets(dir, script); err != nil {
 		return err
@@ -55,14 +56,36 @@ func (d Deployer) Export(ctx context.Context, dir string) error {
 	}
 	if class := d.Cluster.Settings.DefaultStorageClass; class != "" {
 		fmt.Fprintln(script, "\n# Default StorageClass")
-		fmt.Fprintf(script, "kubectl --context \"$CONTEXT\" wait --for=create storageclass/%s --timeout=60s\n", class)
+		fmt.Fprintf(script, "kubectl --context \"$CONTEXT\" wait --for=create storageclass/%s --timeout=60s\n", run.Quote(class))
 		fmt.Fprintf(script, "kubectl --context \"$CONTEXT\" annotate --overwrite storageclass --all %s=false\n", defaultClassAnnotation)
-		fmt.Fprintf(script, "kubectl --context \"$CONTEXT\" annotate --overwrite storageclass %s %s=true\n", class, defaultClassAnnotation)
+		fmt.Fprintf(script, "kubectl --context \"$CONTEXT\" annotate --overwrite storageclass %s %s=true\n", run.Quote(class), defaultClassAnnotation)
 	}
 	if err := d.exportReleases(ctx, dir, others, script); err != nil {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, "install.sh"), []byte(script.String()), 0o700) //nolint:gosec // The script must be executable.
+}
+
+// exportChecks stops the script before it changes anything, for the same reasons as Plan.
+func exportChecks(releases []cluster.Release, script *strings.Builder) {
+	fmt.Fprint(script, `minor=$(kubectl --context "$CONTEXT" version -o json | sed -n 's/.*"gitVersion": "v1\.\([0-9]*\).*/\1/p' | tail -n 1)
+needs_kubernetes() {
+  [ "$minor" -ge "$2" ] || { echo "$1 needs Kubernetes 1.$2" >&2; exit 1; }
+}
+claim_namespace() {
+  owner=$(kubectl --context "$CONTEXT" get namespace "$1" --ignore-not-found -o jsonpath='{.metadata.name} {.metadata.annotations.meta\.helm\.sh/release-name}')
+  [ -z "$owner" ] || [ "$owner" = "$1 $2" ] || { echo "The namespace $1 already exists and does not belong to $2" >&2; exit 1; }
+}
+`)
+	for _, release := range releases {
+		if needed := minorOf(release.MinKubernetes); needed > 0 {
+			fmt.Fprintf(script, "needs_kubernetes %s %d\n", release.Name, needed)
+		}
+		for _, namespace := range release.TenantNamespaces {
+			fmt.Fprintf(script, "claim_namespace %s %s\n", namespace, release.Name)
+		}
+	}
+	fmt.Fprintln(script)
 }
 
 // exportSecrets copies the file still encrypted.
@@ -92,11 +115,20 @@ func (d Deployer) exportReleases(ctx context.Context, dir string, releases []clu
 			return err
 		}
 		fmt.Fprintf(script, "\n# %s\n", release.Name)
-		if len(strings.TrimSpace(string(crds))) > 0 {
-			fmt.Fprintf(script, "helm show crds charts/%s | %s\n", chart, apply("-"))
+		if object := release.Preinstalled; object != nil {
+			fmt.Fprintf(script, "if [ -n \"$(kubectl --context \"$CONTEXT\" get %s %s -n %s --ignore-not-found -o name)\" ] &&\n", object.Kind, object.Name, object.Namespace)
+			fmt.Fprintf(script, "  ! helm status %s --namespace %s --kube-context \"$CONTEXT\" >/dev/null 2>&1; then\n", release.Name, release.Namespace)
+			fmt.Fprintf(script, "echo \"%s is skipped: the cluster already has one\"\nelse\n", release.Name)
 		}
-		fmt.Fprintf(script, "helm upgrade --install --skip-crds --reset-values --wait --timeout 10m %s charts/%s \\\n  --namespace %s --kube-context \"$CONTEXT\" --values values/%s.yaml\n",
-			release.Name, chart, release.Namespace, release.Name)
+		path := run.Quote("charts/" + chart)
+		if len(strings.TrimSpace(string(crds))) > 0 {
+			fmt.Fprintf(script, "helm show crds %s | %s\n", path, apply("-"))
+		}
+		fmt.Fprintf(script, "helm upgrade --install --skip-crds --reset-values --wait --timeout 10m %s %s \\\n  --namespace %s --kube-context \"$CONTEXT\" --values values/%s.yaml\n",
+			release.Name, path, release.Namespace, release.Name)
+		if release.Preinstalled != nil {
+			fmt.Fprintln(script, "fi")
+		}
 	}
 	return nil
 }

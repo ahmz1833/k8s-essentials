@@ -27,7 +27,7 @@
 - `charts/*/requires.yaml`: the operators and platform features each chart feature needs.
 - `examples/`: complete cluster configs; they must stay valid.
 - `schemas/`: formats of files that are not chart values.
-- `cmd/`, `internal/`: the command-line tool. `internal/deploy` is the only package that changes a cluster.
+- `cmd/`, `internal/`: the command-line tool. Only `internal/deploy` and `internal/access` change a cluster.
 - `test/e2e/`: installs everything on throwaway clusters and tests tenant isolation.
 - `clusters/`: real cluster configs. Git ignores it; never commit its contents.
 - The `Makefile` lists every check; run those that cover your change.

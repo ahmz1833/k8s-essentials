@@ -3,6 +3,7 @@ package deploy
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,11 +11,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
 	"time"
 
+	yamlv3 "go.yaml.in/yaml/v3"
 	"golang.org/x/sync/errgroup"
 	"sigs.k8s.io/yaml"
 
@@ -23,6 +26,9 @@ import (
 )
 
 const defaultClassAnnotation = "storageclass.kubernetes.io/is-default-class"
+
+// releaseAnnotation is how Helm records which release owns an object.
+const releaseAnnotation = "meta.helm.sh/release-name"
 
 const parallelDiffs = 6
 
@@ -39,6 +45,9 @@ type Deployer struct {
 type Plan struct {
 	KubernetesVersion string
 	Releases          []cluster.Release
+	// Partial limits the install to Scope: what was picked, including releases that need no change.
+	Partial bool
+	Scope   []cluster.Release
 }
 
 // Plan checks the cluster and picks the releases to install, before anything is changed.
@@ -93,7 +102,16 @@ func (d Deployer) Plan(ctx context.Context, only []string) (*Plan, error) {
 		}
 		plan.Releases = append(plan.Releases, release)
 	}
+	conflicts, err := d.namespaceConflicts(ctx, plan.Releases)
+	if err != nil {
+		return nil, err
+	}
+	problems = append(problems, conflicts...)
 	if len(only) > 0 {
+		plan.Partial, plan.Scope = true, plan.Releases
+		if err := d.warnAboutStalePlatform(ctx, plan.Releases, only, installed); err != nil {
+			return nil, err
+		}
 		missing, err := d.missingRequirements(ctx, plan.Releases, only, installed)
 		if err != nil {
 			return nil, err
@@ -104,6 +122,71 @@ func (d Deployer) Plan(ctx context.Context, only []string) (*Plan, error) {
 		return nil, err
 	}
 	return plan, d.fetchCharts(ctx, plan.Releases)
+}
+
+// namespaceConflicts protects existing workloads: a tenant's people get access to everything in its namespaces.
+func (d Deployer) namespaceConflicts(ctx context.Context, releases []cluster.Release) ([]error, error) {
+	if !slices.ContainsFunc(releases, func(r cluster.Release) bool { return r.Tenant != "" }) {
+		return nil, nil
+	}
+	output, err := d.Runner.Read(ctx, d.kubectl("get", "namespaces", "-o", "json"))
+	if err != nil {
+		return nil, err
+	}
+	var existing struct {
+		Items []struct {
+			Metadata struct {
+				Name        string            `json:"name"`
+				Annotations map[string]string `json:"annotations"`
+			} `json:"metadata"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(output, &existing); err != nil {
+		return nil, err
+	}
+	var problems []error
+	for _, release := range releases {
+		for _, namespace := range existing.Items {
+			name := namespace.Metadata.Name
+			if !slices.Contains(release.TenantNamespaces, name) || namespace.Metadata.Annotations[releaseAnnotation] == release.Name {
+				continue
+			}
+			adopt := d.kubectl("annotate", "--overwrite", "namespace", name, releaseAnnotation+"="+release.Name)
+			problems = append(problems, fmt.Errorf("the namespace %s already exists and does not belong to %s. To hand it over with everything in it: %s", name, release.Name, adopt))
+		}
+	}
+	return problems, nil
+}
+
+// warnAboutStalePlatform covers platform features that are switched on in the file but not yet in the cluster.
+func (d Deployer) warnAboutStalePlatform(ctx context.Context, picked []cluster.Release, only []string, installed map[string]string) error {
+	platform := slices.IndexFunc(d.Cluster.Releases, func(r cluster.Release) bool { return r.Name == cluster.PlatformRelease })
+	needsIt := slices.ContainsFunc(picked, func(r cluster.Release) bool { return r.Tenant != "" })
+	if platform < 0 || !needsIt || slices.Contains(only, cluster.PlatformRelease) {
+		return nil
+	}
+	release := d.Cluster.Releases[platform]
+	if installed[release.Namespace+"/"+release.Name] == "" {
+		return nil
+	}
+	output, err := d.Runner.Read(ctx, run.Command{Name: "helm", Args: []string{
+		"get", "values", release.Name, "--namespace", release.Namespace, "--kube-context", d.Cluster.Settings.Context, "--output", "json",
+	}})
+	if err != nil {
+		return err
+	}
+	wanted, err := json.Marshal(release.Values)
+	if err != nil {
+		return err
+	}
+	var current, desired map[string]any
+	if err := errors.Join(json.Unmarshal(output, &current), json.Unmarshal(wanted, &desired)); err != nil {
+		return err
+	}
+	if len(current)+len(desired) > 0 && !reflect.DeepEqual(current, desired) {
+		d.note("platform.yaml has changes that are not applied yet. If a tenant needs them, add --only platform")
+	}
+	return nil
 }
 
 // missingRequirements finds what a partial install would need but neither installs nor finds in the cluster.
@@ -160,7 +243,7 @@ func (d Deployer) Diff(ctx context.Context, plan *Plan) (*Plan, error) {
 		return nil, err
 	}
 
-	changed := &Plan{KubernetesVersion: plan.KubernetesVersion}
+	changed := &Plan{KubernetesVersion: plan.KubernetesVersion, Partial: plan.Partial, Scope: plan.Scope}
 	for i, diff := range diffs {
 		release := plan.Releases[i]
 		if len(bytes.TrimSpace(diff)) == 0 {
@@ -180,18 +263,24 @@ func (d Deployer) Diff(ctx context.Context, plan *Plan) (*Plan, error) {
 }
 
 func (d Deployer) Apply(ctx context.Context, plan *Plan) error {
-	if err := d.applyNamespaces(ctx); err != nil {
+	scope := plan.Scope
+	if !plan.Partial {
+		scope = d.Cluster.Releases
+	}
+	if err := d.applyNamespaces(ctx, scope); err != nil {
 		return err
 	}
-	if err := d.applySecrets(ctx); err != nil {
+	if err := d.applySecrets(ctx, scope, plan.Partial); err != nil {
 		return err
 	}
 	storage, others := splitStorage(plan.Releases)
 	if err := d.applyReleases(ctx, storage); err != nil {
 		return err
 	}
-	if err := d.applyDefaultStorageClass(ctx); err != nil {
-		return err
+	if !plan.Partial || len(storage) > 0 {
+		if err := d.applyDefaultStorageClass(ctx); err != nil {
+			return err
+		}
 	}
 	return d.applyReleases(ctx, others)
 }
@@ -217,20 +306,19 @@ func (d Deployer) applyReleases(ctx context.Context, releases []cluster.Release)
 	return nil
 }
 
-// applyNamespaces covers every enabled release, because the secrets file is always applied as a whole.
-func (d Deployer) applyNamespaces(ctx context.Context) error {
-	manifest, err := d.namespaces()
+func (d Deployer) applyNamespaces(ctx context.Context, scope []cluster.Release) error {
+	manifest, err := namespaceList(scope)
 	if err != nil {
 		return err
 	}
 	return d.Runner.Stream(ctx, d.kubectlApply(manifest))
 }
 
-func (d Deployer) namespaces() ([]byte, error) {
+func namespaceList(releases []cluster.Release) ([]byte, error) {
 	namespaces := []map[string]any{}
 	// Releases can share a namespace, and one of them may need it privileged.
 	labels := map[string]map[string]string{}
-	for _, release := range d.Cluster.Releases {
+	for _, release := range releases {
 		if !release.Enabled {
 			continue
 		}
@@ -264,14 +352,14 @@ func tenantNamespace(name string, release cluster.Release) map[string]any {
 				"k8s-essentials.io/tenant":     release.Tenant,
 			},
 			"annotations": map[string]string{
-				"meta.helm.sh/release-name":      release.Name,
+				releaseAnnotation:                release.Name,
 				"meta.helm.sh/release-namespace": release.Namespace,
 			},
 		},
 	}
 }
 
-func (d Deployer) applySecrets(ctx context.Context) error {
+func (d Deployer) applySecrets(ctx context.Context, scope []cluster.Release, partial bool) error {
 	path := d.Cluster.SecretsPath()
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -280,7 +368,41 @@ func (d Deployer) applySecrets(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if partial {
+		if secrets, err = secretsIn(secrets, scope); err != nil || secrets == nil {
+			return err
+		}
+	}
 	return d.Runner.Stream(ctx, d.kubectlApply(secrets))
+}
+
+// secretsIn keeps the Secrets in the namespaces of these releases, or returns nil if there are none.
+func secretsIn(manifest []byte, releases []cluster.Release) ([]byte, error) {
+	var namespaces []string
+	for _, release := range releases {
+		namespaces = append(append(namespaces, release.Namespace), release.TenantNamespaces...)
+	}
+	var kept []any
+	documents := yamlv3.NewDecoder(bytes.NewReader(manifest))
+	for {
+		var secret map[string]any
+		err := documents.Decode(&secret)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			// The decoder's message could quote a secret.
+			return nil, errors.New("the decrypted secrets file is not valid YAML")
+		}
+		metadata, _ := secret["metadata"].(map[string]any)
+		if namespace, _ := metadata["namespace"].(string); slices.Contains(namespaces, namespace) {
+			kept = append(kept, secret)
+		}
+	}
+	if len(kept) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(map[string]any{"apiVersion": "v1", "kind": "List", "items": kept})
 }
 
 func (d Deployer) applyRelease(ctx context.Context, release cluster.Release) error {
@@ -392,7 +514,7 @@ func (d Deployer) preinstalled(ctx context.Context, release cluster.Release) (bo
 }
 
 func (d Deployer) helm(release cluster.Release, verb ...string) (run.Command, error) {
-	values, err := d.writeValues(filepath.Join(d.CacheDir, "values", d.Cluster.Settings.Context), release)
+	values, err := d.cacheValues(release)
 	if err != nil {
 		return run.Command{}, err
 	}
@@ -411,6 +533,31 @@ func (d Deployer) writeValues(dir string, release cluster.Release) (string, erro
 	}
 	path := filepath.Join(dir, release.Name+".yaml")
 	return path, os.WriteFile(path, values, 0o600)
+}
+
+// cacheValues names the file after its content, so that two runs at once can't read each other's values.
+func (d Deployer) cacheValues(release cluster.Release) (string, error) {
+	values, err := yaml.Marshal(release.Values)
+	if err != nil {
+		return "", err
+	}
+	hash := sha256.Sum256(values)
+	path := filepath.Join(d.CacheDir, "values", fmt.Sprintf("%s-%x.yaml", release.Name, hash[:6]))
+	if _, err := os.Stat(path); err == nil {
+		return path, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", err
+	}
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".values-*")
+	if err != nil {
+		return "", err
+	}
+	_, err = temporary.Write(values)
+	if err := errors.Join(err, temporary.Close()); err != nil {
+		return "", err
+	}
+	return path, os.Rename(temporary.Name(), path)
 }
 
 func (d Deployer) kubectl(args ...string) run.Command {

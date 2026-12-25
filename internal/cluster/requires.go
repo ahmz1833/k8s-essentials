@@ -29,7 +29,7 @@ func (c *Cluster) resolveRequirements(root string) error {
 			if err != nil {
 				return err
 			}
-			if release.Name == platformRelease {
+			if release.Name == PlatformRelease {
 				platform = values
 			}
 			missing, err := release.readRequirements(root, values, platform)
@@ -52,8 +52,8 @@ func (r *Release) readRequirements(root string, values, platform map[string]any)
 	if err := read(root, "requires", filepath.Join(r.ChartPath, "requires.yaml"), &requirements); err != nil {
 		return nil, err
 	}
-	if r.Name != platformRelease {
-		r.Requires = append(r.Requires, platformRelease)
+	if r.Name != PlatformRelease {
+		r.Requires = append(r.Requires, PlatformRelease)
 	}
 	var problems []error
 	for _, needed := range requirements {

@@ -41,6 +41,11 @@ func TestInvalidConfigIsRejected(t *testing.T) {
 		"no context":        {"description: x", "", "context"},
 		"unknown setting":   {"{context: a, color: red}", "", "color"},
 		"unknown operator":  {"context: a", "ghost: {enabled: true}", "not in the catalog: ghost"},
+		"two documents":     {"context: a\n---\ncontext: b", "", "one YAML document"},
+		"impossible range":  {"{context: a, podCIDRs: [10.0.0.0/44]}", "", "podCIDRs"},
+		"unsafe class name": {"{context: a, defaultStorageClass: 'a b'}", "", "defaultStorageClass"},
+		"one-copy default":  {"{context: a, defaultStorageClass: longhorn-local}", "", "longhorn-local"},
+		"unsafe version":    {"context: a", "logging-operator: {enabled: true, version: 6.5.0}", "oldest safe"},
 		"value not allowed": {"context: a", "traefik: {enabled: true, values: {deployment: {replicas: 0}}}", "traefik"},
 	}
 	for name, test := range tests {

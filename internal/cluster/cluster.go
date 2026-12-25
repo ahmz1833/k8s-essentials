@@ -5,12 +5,10 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"os"
+	"net/netip"
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"sigs.k8s.io/yaml"
 
 	"github.com/ahmz1833/k8s-essentials/internal/catalog"
 	"github.com/ahmz1833/k8s-essentials/internal/schema"
@@ -27,6 +25,7 @@ type Settings struct {
 	Context             string   `json:"context"`
 	DefaultStorageClass string   `json:"defaultStorageClass,omitempty"`
 	PodCIDRs            []string `json:"podCIDRs,omitempty"`
+	APIServer           string   `json:"apiServer,omitempty"`
 }
 
 // Release is a catalog operator or a chart of this repository, with this cluster's values.
@@ -39,6 +38,8 @@ type Release struct {
 	Status string
 	// Tenant is the tenant this release belongs to, or empty.
 	Tenant string
+	// Access lists who may use the tenant. Only tenants have it.
+	Access *Access
 	// TenantNamespaces are created by the chart, but secrets may be needed in them first.
 	TenantNamespaces []string
 	// ChartPath is the chart on disk: part of the repository, or downloaded.
@@ -48,7 +49,7 @@ type Release struct {
 const (
 	// AdminNamespace holds central services and the release records tenants must not read.
 	AdminNamespace  = "k8s-essentials"
-	platformRelease = "platform"
+	PlatformRelease = "platform"
 )
 
 type choice struct {
@@ -56,6 +57,19 @@ type choice struct {
 	External bool           `json:"external,omitempty"`
 	Version  string         `json:"version,omitempty"`
 	Values   map[string]any `json:"values,omitempty"`
+}
+
+// check covers what the schema can't express.
+func (s Settings) check() error {
+	if s.DefaultStorageClass == "longhorn-local" {
+		return errors.New("longhorn-local can't be the default StorageClass: it keeps one copy, for databases that replicate themselves")
+	}
+	for _, cidr := range s.PodCIDRs {
+		if _, err := netip.ParsePrefix(cidr); err != nil {
+			return fmt.Errorf("podCIDRs: %w", err)
+		}
+	}
+	return nil
 }
 
 // Load reads a cluster by its name in clusters/, or by a path such as examples/org-centralized.
@@ -67,6 +81,10 @@ func Load(root, name string, operators []catalog.Operator) (*Cluster, error) {
 	cluster := &Cluster{Dir: dir}
 	if err := read(root, "cluster", filepath.Join(dir, "cluster.yaml"), &cluster.Settings); err != nil {
 		return nil, err
+	}
+
+	if err := cluster.Settings.check(); err != nil {
+		return nil, fmt.Errorf("%s: %w", filepath.Join(dir, "cluster.yaml"), err)
 	}
 
 	path := filepath.Join(dir, "operators.yaml")
@@ -120,7 +138,7 @@ func loadPlatform(root, path string) (Release, error) {
 		Enabled:   true,
 		ChartPath: chart,
 		Operator: catalog.Operator{
-			Name:      platformRelease,
+			Name:      PlatformRelease,
 			Namespace: AdminNamespace,
 			// The log collector reads container logs from each node's disk.
 			Privileged: true,
@@ -141,15 +159,9 @@ func loadValues(chart, path string) (map[string]any, error) {
 }
 
 func readValues(path string) (map[string]any, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
 	values := map[string]any{}
-	if err := yaml.UnmarshalStrict(data, &values); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	return values, nil
+	err := schema.Decode(path, &values)
+	return values, err
 }
 
 // validateValues checks the values as Helm will see them, combined with the chart's defaults.
@@ -197,11 +209,7 @@ func read(root, format, path string, into any) error {
 	if err := rules.Validate(document); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	return yaml.UnmarshalStrict(data, into)
+	return schema.Decode(path, into)
 }
 
 // merge follows Helm: maps combine, and anything else is replaced.

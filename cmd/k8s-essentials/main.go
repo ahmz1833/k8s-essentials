@@ -3,10 +3,12 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -37,7 +39,7 @@ func newCommand() *cobra.Command {
 		SilenceUsage: true,
 	}
 	command.PersistentFlags().StringVar(&root, "root", ".", "path to the k8s-essentials repository")
-	command.AddCommand(validateCommand(&root), diffCommand(&root), applyCommand(&root), exportCommand(&root))
+	command.AddCommand(validateCommand(&root), diffCommand(&root), applyCommand(&root), exportCommand(&root), accessCommand(&root))
 	return command
 }
 
@@ -73,6 +75,9 @@ func diffCommand(root *string) *cobra.Command {
 		Short: "Show what apply would change",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
+			if err := checkOnlyFlag(command, only); err != nil {
+				return err
+			}
 			_, _, err := preview(command, *root, args[0], only)
 			return err
 		},
@@ -89,6 +94,9 @@ func applyCommand(root *string) *cobra.Command {
 		Short: "Show the changes, then install them after you confirm",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
+			if err := checkOnlyFlag(command, only); err != nil {
+				return err
+			}
 			deployer, plan, err := preview(command, *root, args[0], only)
 			if err != nil {
 				return err
@@ -107,6 +115,14 @@ func applyCommand(root *string) *cobra.Command {
 
 func addOnlyFlag(command *cobra.Command, only *[]string) {
 	command.Flags().StringSliceVar(only, "only", nil, "limit to these releases, such as traefik or platform")
+}
+
+// checkOnlyFlag stops an empty variable in a script from selecting everything.
+func checkOnlyFlag(command *cobra.Command, only []string) error {
+	if command.Flags().Changed("only") && (len(only) == 0 || slices.Contains(only, "")) {
+		return errors.New("--only names no release")
+	}
+	return nil
 }
 
 func exportCommand(root *string) *cobra.Command {
@@ -170,8 +186,17 @@ func preview(command *cobra.Command, root, name string, only []string) (deploy.D
 
 func confirm(command *cobra.Command, kubeContext string) bool {
 	fmt.Fprintf(command.OutOrStdout(), "Apply to %s? [y/N] ", kubeContext)
-	answer, _ := bufio.NewReader(command.InOrStdin()).ReadString('\n')
-	return strings.EqualFold(strings.TrimSpace(answer), "y")
+	answers := make(chan string, 1)
+	go func() {
+		answer, _ := bufio.NewReader(command.InOrStdin()).ReadString('\n')
+		answers <- answer
+	}()
+	select {
+	case answer := <-answers:
+		return strings.EqualFold(strings.TrimSpace(answer), "y")
+	case <-command.Context().Done():
+		return false
+	}
 }
 
 func isTerminal(file *os.File) bool {

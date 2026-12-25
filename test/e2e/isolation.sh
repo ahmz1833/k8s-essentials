@@ -7,7 +7,9 @@ CALICO_VERSION=v3.33.1
 K3S_IMAGE=docker.io/rancher/k3s:v1.36.8-k3s1
 
 kind=${1:?calico or k3s}
-name=k8s-essentials-isolation
+# Unique, so that cleaning up can never delete a cluster of another run.
+name=k8s-essentials-isolation-$$
+context=k8s-essentials-isolation
 engine=${KIND_EXPERIMENTAL_PROVIDER:-docker}
 work=$(mktemp -d)
 # A private kubeconfig keeps the test away from your real clusters.
@@ -31,7 +33,7 @@ kind: Cluster
 networking: {disableDefaultCNI: true, podSubnet: 10.244.0.0/16}
 nodes: [{role: control-plane}, {role: worker}]
 EOF
-  kubectl config rename-context "kind-$name" "$name"
+  kubectl config rename-context "kind-$name" "$context"
   kubectl apply --server-side -f "https://raw.githubusercontent.com/projectcalico/calico/$CALICO_VERSION/manifests/calico.yaml" >/dev/null
 }
 
@@ -41,7 +43,7 @@ create_k3s() {
   # Rootless engines often lack the cpuset cgroup that k3s needs.
   retry "$engine" exec "$name" test -s /etc/rancher/k3s/k3s.yaml 2>/dev/null || { "$engine" logs "$name" 2>&1 | tail; return 1; }
   "$engine" exec "$name" cat /etc/rancher/k3s/k3s.yaml | sed 's/:6443/:16443/' >"$KUBECONFIG"
-  kubectl config rename-context default "$name"
+  kubectl config rename-context default "$context"
 }
 
 "create_$kind"
@@ -54,9 +56,9 @@ for namespace in red-one red-two blue default; do kubectl wait -n "$namespace" -
 retry kubectl wait -A --for=condition=Ready pod -l app.kubernetes.io/name=traefik --timeout=120s
 
 address() { kubectl get pod -n "$1" "${3:-web}" ${2:+-l "$2"} -o jsonpath='{.status.podIP}'; }
-connect() { kubectl exec -n "$1" web -- /agnhost connect --timeout=3s "$2" 2>/dev/null; }
+connect() { kubectl exec -n "$1" web -- /agnhost connect --timeout=3s "$2" 2>"$work/connect"; }
 allowed() { echo "allowed: $1 -> $3"; retry connect "$1" "$2"; }
-denied() { echo "denied: $1 -> $3"; if connect "$1" "$2"; then echo "It connected" >&2; return 1; fi; }
+denied() { echo "denied: $1 -> $3"; if connect "$1" "$2"; then echo "It connected" >&2; return 1; fi; grep -qE "TIMEOUT|REFUSED" "$work/connect" || { cat "$work/connect" >&2; return 1; }; }
 rejected() { echo "rejected: $1"; shift; if "$@" >"$work/output" 2>&1; then cat "$work/output" >&2; return 1; fi; }
 
 echo "== Network"
@@ -91,26 +93,44 @@ rejected "editor reading release records" as ann@example.com-aaaaaa get secrets 
 rejected "viewer reading Secrets" as bob@example.com-bbbbbb get secrets -n red-one
 rejected "viewer changing workloads" as bob@example.com-bbbbbb create deployments -n red-one
 
-echo "== Pipelines"
-token() { kubectl get secret -n ci-identities "red-$1" -o jsonpath='{.data.token}' | base64 -d; }
-# Without a client certificate, or it would win over the token.
-kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d >"$work/ca.crt"
-server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
-pipeline() { local token=$1; shift; kubectl --kubeconfig /dev/null --server "$server" --certificate-authority "$work/ca.crt" --token "$token" "$@"; }
-old=$(token old-111111)
-new=$(token new-222222)
-pipeline "$old" get pods -n red-one
-rejected "pipeline in another tenant" pipeline "$old" get pods -n blue
-rejected "pipeline entering a pod" pipeline "$old" exec -n red-one web -- true
-sed -i 's/old-111111, //' "$work/config/tenants/red.yaml"
-bin/k8s-essentials apply "$work/config" --only tenant-red --yes >/dev/null
-pipeline_revoked() { ! pipeline "$old" get pods -n red-one 2>/dev/null; }
-retry pipeline_revoked
-pipeline "$new" get pods -n red-one
+echo "== Credentials"
+access() { bin/k8s-essentials access "$@"; }
+login() { local file=$1; shift; kubectl --kubeconfig "$work/$file" "$@"; }
+identity() { access list "$work/config" | awk -v name="$1" '$2 ~ "^" name "-" { print $2 }'; }
+rejected_soon() { ! "$@" >/dev/null 2>&1; }
+
+access add-user "$work/config" red carol@example.com --yes --out "$work/carol" >/dev/null
+retry login carol get pods
+login carol auth can-i --quiet create deployments
+rejected "new editor in another tenant" login carol get pods -n blue
+access add-pipeline "$work/config" red gitlab --yes --out "$work/gitlab" >/dev/null
+retry login gitlab get pods
+rejected "pipeline in another tenant" login gitlab get pods -n blue
+rejected "pipeline entering a pod" login gitlab exec web -- true
+access list "$work/config"
+
+access rotate "$work/config" red "$(identity carol@example.com)" --keep-old --yes --out "$work/carol-new" >/dev/null
+retry login carol-new get pods
+login carol get pods >/dev/null
+old=$(identity carol@example.com | head -1)
+access revoke "$work/config" red "$old" --yes >/dev/null
+echo "revoked: one of two certificates"
+retry rejected_soon login carol get pods
+login carol-new get pods >/dev/null
+
+access rotate "$work/config" red "$(identity gitlab)" --yes --out "$work/gitlab-new" >/dev/null
+echo "rotated: the pipeline's old token"
+retry rejected_soon login gitlab get pods
+login gitlab-new get pods >/dev/null
+access kubeconfig "$work/config" red "$(identity gitlab)" --out - | diff - "$work/gitlab-new"
+access revoke "$work/config" red "$(identity gitlab)" --yes >/dev/null
+retry rejected_soon login gitlab-new get pods
+test -z "$(kubectl get certificatesigningrequest -o name | grep k8s-essentials || true)"
 
 echo "== Removing a tenant"
 helm uninstall tenant-red -n k8s-essentials
 kubectl get pod web -n red-one
-denied blue "$(address red-one):8080" "a removed tenant's pods"
+# From a namespace with no policy of its own, so only the retained one can block this.
+denied default "$(address red-one):8080" "a removed tenant's pods"
 rejected "editor of a removed tenant" as ann@example.com-aaaaaa get pods -n red-one
 echo "Isolation holds on $kind."

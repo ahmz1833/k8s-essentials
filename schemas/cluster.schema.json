@@ -19,7 +19,7 @@
     },
     "defaultStorageClass": {
       "type": "string",
-      "minLength": 1,
+      "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$",
       "title": "Default StorageClass",
       "description": "Class for volumes that name none. Every other class stops being the default.",
       "x-ui-widget": "storage-class"
@@ -34,6 +34,15 @@
         "pattern": "^[0-9a-fA-F.:]+/[0-9]{1,3}$",
         "examples": ["10.42.0.0/16"]
       }
+    },
+    "apiServer": {
+      "type": "string",
+      "title": "Public API address",
+      "description": "Address of the Kubernetes API in the kubeconfigs handed out. Empty uses the one in your own kubeconfig.",
+      "pattern": "^https://",
+      "examples": [
+        "https://k8s.example.com:6443"
+      ]
     }
   }
 }

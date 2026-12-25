@@ -3,11 +3,10 @@ package catalog
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
-	"sigs.k8s.io/yaml"
+	"golang.org/x/mod/semver"
 
 	"github.com/ahmz1833/k8s-essentials/internal/schema"
 )
@@ -33,6 +32,8 @@ type Chart struct {
 	Repository string `json:"repository"`
 	Name       string `json:"name"`
 	Version    string `json:"version"`
+	// MinVersion keeps a cluster from choosing a version with a known security hole.
+	MinVersion string `json:"minVersion,omitempty"`
 }
 
 type ObjectRef struct {
@@ -81,11 +82,7 @@ func loadOperator(path string, format *schema.Schema) (Operator, error) {
 	if err := format.Validate(document); err != nil {
 		return operator, err
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return operator, err
-	}
-	if err := yaml.UnmarshalStrict(data, &operator); err != nil {
+	if err := schema.Decode(path, &operator); err != nil {
 		return operator, err
 	}
 	if want := strings.TrimSuffix(filepath.Base(path), ".yaml"); operator.Name != want {
@@ -98,8 +95,11 @@ func loadOperator(path string, format *schema.Schema) (Operator, error) {
 	return operator, nil
 }
 
-// Validate checks the operator's values against its own schema.
+// Validate checks the operator's version, and its values against its own schema.
 func (o Operator) Validate() error {
+	if o.Chart.MinVersion != "" && semver.Compare(canonical(o.Chart.Version), canonical(o.Chart.MinVersion)) < 0 {
+		return fmt.Errorf("chart version %s is older than %s, the oldest safe one", o.Chart.Version, o.Chart.MinVersion)
+	}
 	settings, err := schema.Compile(o.Name, o.Schema)
 	if err != nil {
 		return err
@@ -108,6 +108,10 @@ func (o Operator) Validate() error {
 		return settings.Validate(map[string]any{})
 	}
 	return settings.Validate(o.Values)
+}
+
+func canonical(version string) string {
+	return "v" + strings.TrimPrefix(version, "v")
 }
 
 func installOrder(operators []Operator) ([]Operator, error) {
