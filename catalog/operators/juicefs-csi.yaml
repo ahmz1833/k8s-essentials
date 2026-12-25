@@ -5,7 +5,7 @@ category: storage
 homepage: https://juicefs.com/docs/csi/introduction/
 requirements:
   - An S3-compatible bucket.
-  - A PostgreSQL database for metadata. Losing it makes the files in S3 unreadable. JuiceFS saves a copy to the bucket every hour, but stops above one million files unless you raise the backup-meta mount option.
+  - A PostgreSQL database for metadata. Losing it makes the files in S3 unreadable. JuiceFS saves a copy to the bucket about every hour while a volume is mounted.
 chart:
   repository: https://juicedata.github.io/charts/
   name: juicefs-csi-driver
@@ -21,6 +21,8 @@ values:
       existingSecret: juicefs
       reclaimPolicy: Retain
       allowVolumeExpansion: true
+      # Up to an interval of 60m, JuiceFS stops backing up metadata above one million files.
+      mountOptions: [backup-meta=61m]
       mountPod:
         # One mount pod runs per volume on each node using it; upstream requests a full CPU for each.
         resources:
@@ -54,3 +56,9 @@ schema:
           allowVolumeExpansion:
             type: boolean
             title: Allow volumes to grow
+          mountOptions:
+            type: array
+            title: Mount options
+            description: backup-meta sets how often metadata is copied to the bucket. Keep it above 60m.
+            items:
+              type: string
