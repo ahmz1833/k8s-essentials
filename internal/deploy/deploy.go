@@ -1,0 +1,361 @@
+package deploy
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"golang.org/x/sync/errgroup"
+	"sigs.k8s.io/yaml"
+
+	"github.com/ahmz1833/k8s-essentials/internal/cluster"
+	"github.com/ahmz1833/k8s-essentials/internal/run"
+)
+
+const defaultClassAnnotation = "storageclass.kubernetes.io/is-default-class"
+
+// Most of a diff is spent waiting for chart downloads.
+const parallelDiffs = 6
+
+type Deployer struct {
+	Cluster *cluster.Cluster
+	Runner  run.Runner
+	Out     io.Writer
+	Color   bool
+}
+
+type Plan struct {
+	KubernetesVersion string
+	Releases          []cluster.Release
+}
+
+// Plan checks the cluster and picks the releases to install, before anything is changed.
+func (d Deployer) Plan(ctx context.Context, only []string) (*Plan, error) {
+	version, err := d.kubernetesVersion(ctx)
+	if err != nil {
+		return nil, err
+	}
+	minor := minorOf(version)
+	plan := &Plan{KubernetesVersion: version}
+	plugins, err := d.Runner.Read(ctx, run.Command{Name: "helm", Args: []string{"plugin", "list"}})
+	if err != nil {
+		return nil, err
+	}
+	if !regexp.MustCompile(`(?m)^diff\s`).Match(plugins) {
+		return nil, errors.New("the helm-diff plugin is missing; see https://github.com/databus23/helm-diff#install")
+	}
+	installed, err := d.installed(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, name := range only {
+		if !slices.ContainsFunc(d.Cluster.Releases, func(r cluster.Release) bool { return r.Name == name && r.Enabled }) {
+			return nil, fmt.Errorf("%s is not an enabled operator", name)
+		}
+	}
+	var problems []error
+	for _, release := range d.Cluster.Releases {
+		if len(only) > 0 && !slices.Contains(only, release.Name) {
+			continue
+		}
+		release.Status = installed[release.Namespace+"/"+release.Name]
+		if !release.Enabled {
+			if release.Status != "" {
+				d.note("%s is disabled but still installed. To remove it: helm uninstall %s -n %s --kube-context %s",
+					release.Name, release.Name, release.Namespace, d.Cluster.Settings.Context)
+			}
+			continue
+		}
+		if needed := minorOf(release.MinKubernetes); needed > minor {
+			problems = append(problems, fmt.Errorf("%s needs Kubernetes %s, but this cluster runs 1.%d", release.Name, release.MinKubernetes, minor))
+			continue
+		}
+		shipped, err := d.preinstalled(ctx, release)
+		if err != nil {
+			return nil, err
+		}
+		if shipped && release.Status == "" {
+			d.note("%s is skipped: the cluster already has one in %s", release.Name, release.Preinstalled.Namespace)
+			continue
+		}
+		plan.Releases = append(plan.Releases, release)
+	}
+	return plan, errors.Join(problems...)
+}
+
+// Diff shows what would change and returns a plan of only the releases that need it.
+func (d Deployer) Diff(ctx context.Context, plan *Plan) (*Plan, error) {
+	commands := make([]run.Command, len(plan.Releases))
+	diffs := make([][]byte, len(plan.Releases))
+	group, ctx := errgroup.WithContext(ctx)
+	group.SetLimit(parallelDiffs)
+	for i, release := range plan.Releases {
+		verb := []string{"diff", "upgrade", "--install", "--context", "3", "--normalize-manifests"}
+		if release.Status != "" {
+			// Charts read back the certificates they generated, or every diff would show new ones.
+			verb = append(verb, "--dry-run=server")
+		} else {
+			// The CRDs a chart uses may not exist yet, so the server can't check it.
+			verb = append(verb, "--disable-validation", "--kube-version", plan.KubernetesVersion)
+		}
+		if d.Color {
+			verb = append(verb, "--color=always")
+		}
+		command, err := d.helm(release, verb...)
+		if err != nil {
+			return nil, err
+		}
+		commands[i] = command
+		group.Go(func() error {
+			diffs[i], err = d.Runner.Read(ctx, command)
+			return err
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return nil, err
+	}
+
+	changed := &Plan{KubernetesVersion: plan.KubernetesVersion}
+	for i, diff := range diffs {
+		release := plan.Releases[i]
+		if len(bytes.TrimSpace(diff)) == 0 {
+			// A failed release can match its manifest and still need another attempt.
+			if release.Status != "deployed" {
+				d.note("%s will be retried: its last status is %q", release.Name, release.Status)
+				changed.Releases = append(changed.Releases, release)
+			}
+			continue
+		}
+		changed.Releases = append(changed.Releases, release)
+		if _, err := fmt.Fprintf(d.Out, "$ %s\n%s\n", commands[i], diff); err != nil {
+			return nil, err
+		}
+	}
+	return changed, nil
+}
+
+func (d Deployer) Apply(ctx context.Context, plan *Plan) error {
+	for _, release := range plan.Releases {
+		if err := d.applyNamespace(ctx, release); err != nil {
+			return err
+		}
+	}
+	if err := d.applySecrets(ctx); err != nil {
+		return err
+	}
+	// Other operators may wait for a volume from the default StorageClass.
+	var storage, others []cluster.Release
+	for _, release := range plan.Releases {
+		if release.Category == "storage" {
+			storage = append(storage, release)
+		} else {
+			others = append(others, release)
+		}
+	}
+	if err := d.applyReleases(ctx, storage); err != nil {
+		return err
+	}
+	if err := d.applyDefaultStorageClass(ctx); err != nil {
+		return err
+	}
+	return d.applyReleases(ctx, others)
+}
+
+func (d Deployer) applyReleases(ctx context.Context, releases []cluster.Release) error {
+	for _, release := range releases {
+		if err := d.applyRelease(ctx, release); err != nil {
+			return fmt.Errorf("apply %s: %w", release.Name, err)
+		}
+	}
+	return nil
+}
+
+func (d Deployer) applyNamespace(ctx context.Context, release cluster.Release) error {
+	labels := map[string]string{}
+	if release.Privileged {
+		labels["pod-security.kubernetes.io/enforce"] = "privileged"
+	}
+	manifest, err := json.Marshal(map[string]any{
+		"apiVersion": "v1",
+		"kind":       "Namespace",
+		"metadata":   map[string]any{"name": release.Namespace, "labels": labels},
+	})
+	if err != nil {
+		return err
+	}
+	return d.Runner.Stream(ctx, d.kubectlApply(manifest))
+}
+
+func (d Deployer) applySecrets(ctx context.Context) error {
+	path := d.Cluster.SecretsPath()
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	secrets, err := d.Runner.Read(ctx, run.Command{Name: "sops", Args: []string{"decrypt", path}})
+	if err != nil {
+		return err
+	}
+	return d.Runner.Stream(ctx, d.kubectlApply(secrets))
+}
+
+func (d Deployer) applyRelease(ctx context.Context, release cluster.Release) error {
+	// Helm installs a chart's crds/ directory once and never upgrades it.
+	crds, err := d.Runner.Read(ctx, run.Command{Name: "helm", Args: append([]string{"show", "crds"}, chartArgs(release)...)})
+	if err != nil {
+		return err
+	}
+	// Helm mixes these lines into the output of OCI charts.
+	crds = regexp.MustCompile(`(?m)^(Pulled|Digest): .*\n?`).ReplaceAll(crds, nil)
+	if len(bytes.TrimSpace(crds)) > 0 {
+		if err := d.Runner.Stream(ctx, d.kubectlApply(crds)); err != nil {
+			return err
+		}
+	}
+	command, err := d.helm(release, "upgrade", "--install", "--skip-crds", "--wait", "--timeout", "10m")
+	if err != nil {
+		return err
+	}
+	return d.Runner.Stream(ctx, command)
+}
+
+func (d Deployer) applyDefaultStorageClass(ctx context.Context) error {
+	want := d.Cluster.Settings.DefaultStorageClass
+	if want == "" {
+		return nil
+	}
+	// Longhorn creates its class shortly after its release is ready.
+	if _, err := d.Runner.Read(ctx, d.kubectl("wait", "--for=create", "storageclass/"+want, "--timeout=60s")); err != nil {
+		return fmt.Errorf("default StorageClass: %w", err)
+	}
+	output, err := d.Runner.Read(ctx, d.kubectl("get", "storageclass", "-o", "json"))
+	if err != nil {
+		return err
+	}
+	var classes struct {
+		Items []struct {
+			Metadata struct {
+				Name        string            `json:"name"`
+				Annotations map[string]string `json:"annotations"`
+			} `json:"metadata"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(output, &classes); err != nil {
+		return err
+	}
+	for _, class := range classes.Items {
+		isDefault := class.Metadata.Annotations[defaultClassAnnotation] == "true"
+		shouldBe := class.Metadata.Name == want
+		if isDefault == shouldBe {
+			continue
+		}
+		annotation := fmt.Sprintf("%s=%t", defaultClassAnnotation, shouldBe)
+		if err := d.Runner.Stream(ctx, d.kubectl("annotate", "--overwrite", "storageclass", class.Metadata.Name, annotation)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (d Deployer) kubernetesVersion(ctx context.Context) (string, error) {
+	output, err := d.Runner.Read(ctx, d.kubectl("version", "-o", "json"))
+	if err != nil {
+		return "", err
+	}
+	var version struct {
+		ServerVersion struct {
+			GitVersion string `json:"gitVersion"`
+		} `json:"serverVersion"`
+	}
+	if err := json.Unmarshal(output, &version); err != nil {
+		return "", err
+	}
+	if minorOf(version.ServerVersion.GitVersion) == 0 {
+		return "", fmt.Errorf("cannot read the Kubernetes version %q", version.ServerVersion.GitVersion)
+	}
+	return version.ServerVersion.GitVersion, nil
+}
+
+func (d Deployer) installed(ctx context.Context) (map[string]string, error) {
+	output, err := d.Runner.Read(ctx, run.Command{Name: "helm", Args: []string{
+		"list", "--all-namespaces", "--output", "json", "--max", "0", "--kube-context", d.Cluster.Settings.Context,
+	}})
+	if err != nil {
+		return nil, err
+	}
+	var releases []struct {
+		Name      string `json:"name"`
+		Namespace string `json:"namespace"`
+		Status    string `json:"status"`
+	}
+	if err := json.Unmarshal(output, &releases); err != nil {
+		return nil, err
+	}
+	statuses := map[string]string{}
+	for _, release := range releases {
+		if release.Status != "uninstalled" {
+			statuses[release.Namespace+"/"+release.Name] = release.Status
+		}
+	}
+	return statuses, nil
+}
+
+func (d Deployer) preinstalled(ctx context.Context, release cluster.Release) (bool, error) {
+	object := release.Preinstalled
+	if object == nil {
+		return false, nil
+	}
+	output, err := d.Runner.Read(ctx, d.kubectl("get", object.Kind, object.Name, "-n", object.Namespace, "--ignore-not-found", "-o", "name"))
+	return len(output) > 0, err
+}
+
+func (d Deployer) helm(release cluster.Release, verb ...string) (run.Command, error) {
+	values, err := yaml.Marshal(release.Values)
+	if err != nil {
+		return run.Command{}, err
+	}
+	args := append(verb, release.Name)
+	args = append(args, chartArgs(release)...)
+	args = append(args, "--namespace", release.Namespace, "--kube-context", d.Cluster.Settings.Context, "--values", "-")
+	return run.Command{Name: "helm", Args: args, Stdin: values}, nil
+}
+
+func (d Deployer) kubectl(args ...string) run.Command {
+	return run.Command{Name: "kubectl", Args: append([]string{"--context", d.Cluster.Settings.Context}, args...)}
+}
+
+func (d Deployer) kubectlApply(manifest []byte) run.Command {
+	command := d.kubectl("apply", "--server-side", "--force-conflicts", "--field-manager", "k8s-essentials", "-f", "-")
+	command.Stdin = manifest
+	return command
+}
+
+func (d Deployer) note(format string, args ...any) {
+	fmt.Fprintf(d.Out, "Note: "+format+"\n", args...)
+}
+
+func chartArgs(release cluster.Release) []string {
+	chart := release.Chart
+	if strings.HasPrefix(chart.Repository, "oci://") {
+		return []string{chart.Repository + "/" + chart.Name, "--version", chart.Version}
+	}
+	return []string{chart.Name, "--repo", chart.Repository, "--version", chart.Version}
+}
+
+func minorOf(version string) int {
+	match := regexp.MustCompile(`^v?1\.(\d+)`).FindStringSubmatch(version)
+	if match == nil {
+		return 0
+	}
+	minor, _ := strconv.Atoi(match[1])
+	return minor
+}
