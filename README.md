@@ -5,7 +5,7 @@
 
 Bootstrap a Kubernetes cluster with the operators, monitoring and logging it needs, then share it safely between teams. Everything is plain Helm, managed from the command line or a local web UI.
 
-> **Early development.** Operators can be installed. The platform, tenants and UI are still to come.
+> **Early development.** Operators and the platform can be installed. Tenants and the UI are still to come.
 
 ## How it fits together
 
@@ -50,15 +50,96 @@ You need Go, `kubectl` 1.31 or newer, and Helm 4 with the [helm-diff](https://gi
 
 The [catalog](catalog/operators) lists every operator with its default values.
 
+### Platform
+
+Add `clusters/my-cluster/platform.yaml` to install monitoring, logging and the shared security rules after the operators. An empty file uses the [defaults](charts/platform/values.yaml). The [examples](examples) show complete clusters.
+
+```yaml
+certificates: {enabled: true}
+grafana: {host: grafana.example.com}
+```
+
+Grafana's generated password is in the `grafana-admin` Secret:
+
+```sh
+kubectl get secret grafana-admin -n k8s-essentials -o jsonpath='{.data.password}' | base64 -d
+```
+
+### Use Helm directly
+
+Everything the tool installs is an ordinary Helm release, and each command it prints can be run by hand. To install without the tool, for example from a pipeline, export the charts, values and a script that needs only `helm`, `kubectl` and, for secrets, `sops`:
+
+```sh
+bin/k8s-essentials export my-cluster my-export
+my-export/install.sh
+```
+
+### DNS certificates
+
+Wildcard certificates need a DNS solver. cert-manager supports [many providers](https://cert-manager.io/docs/configuration/acme/dns01/) itself; the catalog adds ArvanCloud and CDN.ir. Use one in `certificates.solvers` for the whole cluster, or in an `Issuer` that a tenant creates with its own API key:
+
+```yaml
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: letsencrypt-dns
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef: {name: letsencrypt-dns-account}
+    solvers:
+      - dns01:
+          webhook:
+            groupName: acme.arvancloud.ir # acme.cdn.ir
+            solverName: arvancloud # cdnir-solver
+            config:
+              apiKeySecretRef: {name: arvancloud, key: api-key} # apiTokenSecretRef
+```
+
 ### Secrets
 
-Put Kubernetes Secrets in `clusters/my-cluster/secrets.sops.yaml` and encrypt the file with sops. `apply` creates them before the operators that need them. Their values are never written to disk or printed.
+Passwords and API keys go in `clusters/my-cluster/secrets.sops.yaml` as ordinary Kubernetes Secrets, encrypted with [sops](https://getsops.io) and [age](https://github.com/FiloSottile/age).
+
+1. Create a key once. Back it up: without it, nobody can decrypt the file.
+
+   ```sh
+   mkdir -p ~/.config/sops/age
+   age-keygen -o ~/.config/sops/age/keys.txt
+   ```
+
+   On macOS, use `~/Library/Application Support/sops/age` instead.
+
+2. Tell sops to encrypt this cluster's secrets with the public key that `age-keygen` printed:
+
+   ```yaml
+   # clusters/my-cluster/.sops.yaml
+   creation_rules:
+     - encrypted_regex: ^(data|stringData)$
+       age: age1...
+   ```
+
+3. Create the file with its first Secret:
+
+   ```sh
+   cd clusters/my-cluster
+   kubectl create secret generic arvancloud -n cert-manager \
+     --from-literal=api-key=YOUR_KEY --dry-run=client -o yaml |
+     sops encrypt --filename-override secrets.sops.yaml > secrets.sops.yaml
+   ```
+
+4. Change it, or add more Secrets separated by `---`:
+
+   ```sh
+   sops edit secrets.sops.yaml
+   ```
+
+`apply` creates these Secrets before the operators that need them. It decrypts them in memory and never prints their values.
 
 ## Roadmap
 
 - [x] Catalog format and validation
 - [x] Operator catalog with `diff` and `apply`
-- [ ] Platform chart
+- [x] Platform chart
 - [ ] Tenant chart
 - [ ] User and CI/CD credentials
 - [ ] Local web UI

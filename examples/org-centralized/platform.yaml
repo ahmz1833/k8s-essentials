@@ -1,0 +1,3 @@
+certificates: {enabled: true}
+grafana: {host: grafana.example.com}
+tenancy: {enabled: false}

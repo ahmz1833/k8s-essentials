@@ -1,0 +1,9 @@
+cert-manager: {enabled: true}
+traefik: {enabled: true}
+local-path-provisioner: {enabled: true}
+metrics-server: {enabled: true}
+prometheus-node-exporter: {enabled: true}
+kube-state-metrics: {enabled: true}
+victoria-metrics-operator: {enabled: true}
+logging-operator: {enabled: true}
+victoria-logs: {enabled: true}

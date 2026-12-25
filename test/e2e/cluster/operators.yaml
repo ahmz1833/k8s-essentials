@@ -15,3 +15,11 @@ metrics-server:
     args: [--kubelet-insecure-tls]
 cloudnative-pg:
   enabled: true
+kube-state-metrics:
+  enabled: true
+logging-operator:
+  enabled: true
+victoria-logs:
+  enabled: true
+  values:
+    server: {persistentVolume: {size: 1Gi, storageClassName: standard}}

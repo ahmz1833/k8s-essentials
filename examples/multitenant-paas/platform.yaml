@@ -1,0 +1,7 @@
+certificates: {enabled: true}
+grafana: {host: grafana.example.com}
+# VictoriaMetrics and PostgreSQL copy their own data, so their volumes keep a single copy.
+metrics:
+  storage: {storageClassName: local-path}
+longhornLocal: {enabled: true}
+juicefsDatabase: {enabled: true}

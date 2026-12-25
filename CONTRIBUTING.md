@@ -4,14 +4,15 @@ Bug reports, ideas and pull requests are welcome. Please open an issue before a 
 
 ## Set up
 
-You need Go and [golangci-lint](https://golangci-lint.run). End-to-end tests also need Helm 4 with [helm-diff](https://github.com/databus23/helm-diff#install), Docker or Podman, and [kind](https://kind.sigs.k8s.io).
+You need Go and [golangci-lint](https://golangci-lint.run). Chart tests need Helm 4 with [helm-unittest](https://github.com/helm-unittest/helm-unittest#install). End-to-end tests also need [helm-diff](https://github.com/databus23/helm-diff#install), Docker or Podman, and [kind](https://kind.sigs.k8s.io).
 
 | Command | Checks |
 |---|---|
 | `make test` | Go tests |
 | `make lint` | Go lint |
-| `make validate` | Operator catalog and schemas |
-| `make e2e` | Installing operators on a throwaway cluster |
+| `make validate` | Operator catalog, schemas and examples |
+| `make charts` | Chart lint and tests |
+| `make e2e` | Installing operators and the platform on a throwaway cluster |
 
 With Podman, set `KIND_EXPERIMENTAL_PROVIDER=podman`.
 

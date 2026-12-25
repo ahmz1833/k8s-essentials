@@ -1,0 +1,25 @@
+cert-manager: {enabled: true}
+traefik: {enabled: true}
+metrics-server: {enabled: true}
+prometheus-node-exporter: {enabled: true}
+kube-state-metrics: {enabled: true}
+victoria-metrics-operator: {enabled: true}
+logging-operator: {enabled: true}
+victoria-logs: {enabled: true}
+cloudnative-pg: {enabled: true}
+longhorn: {enabled: true}
+local-path-provisioner: {enabled: true}
+juicefs-csi:
+  enabled: true
+  values:
+    storageClasses:
+      # Lists replace the catalog's defaults, so every field is repeated.
+      - name: juicefs
+        enabled: true
+        existingSecret: juicefs
+        reclaimPolicy: Retain
+        allowVolumeExpansion: true
+        mountPod:
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "2", memory: 2Gi}

@@ -1,0 +1,8 @@
+metrics:
+  replicationFactor: 1
+  storage: {replicas: 1, size: 1Gi, storageClassName: standard}
+alerting: {replicas: 1}
+grafana:
+  storage: {size: 1Gi, storageClassName: standard}
+logging:
+  fluentd: {buffer: {size: 1Gi, storageClassName: standard}}

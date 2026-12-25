@@ -4,7 +4,7 @@ This describes the design that v0.1.0 is being built to. The [roadmap](../README
 
 ## Principles
 
-- **Plain Helm.** Each operator, the platform and each tenant is its own release, so a change affects only what it names. The tool prints every `helm` command it runs.
+- **Plain Helm.** Each operator, the platform and each tenant is its own release, so a change affects only what it names. The tool prints every `helm` command it runs, and `export` writes the same steps as a script.
 - **Schemas drive everything.** The same JSON Schema validates values in Helm and builds the form in the UI. Adding an operator or chart field needs no frontend change.
 - **Local only.** The tool uses your kubeconfig contexts and installs no controller of its own.
 - **Any conformant cluster.** Only standard Kubernetes APIs are used. The reference setups are vanilla Kubernetes with Calico and k3s with Flannel, both on Kubernetes 1.30 or newer.
@@ -14,7 +14,7 @@ This describes the design that v0.1.0 is being built to. The [roadmap](../README
 | Topic | Decision | Reason |
 |---|---|---|
 | Helm engine | `helm` with `helm-diff` | Commands stay easy to audit and repeat by hand |
-| Release records | Platform and tenant releases share one admin-only namespace; operators use their own | Helm stores values in Secrets, which tenants can read in their own namespaces |
+| Release records | Platform and tenant releases share the admin-only `k8s-essentials` namespace; operators use their own | Helm stores values in Secrets, which tenants can read in their own namespaces |
 | Secrets | `sops` and age files holding Kubernetes Secrets | Charts refer to Secrets by name, so values stay out of release records and diffs |
 | Metrics storage | Always `VMCluster` | `VMSingle` has caused bugs in practice, and one storage model serves the platform and tenants |
 | Log aggregator | Fluentd | It works with the `Flow` and `Output` resources |
@@ -38,7 +38,7 @@ Every operator can be switched on or off per cluster.
 | Group | Operators |
 |---|---|
 | Networking | `traefik`, `external-dns` |
-| TLS and secrets | `cert-manager`, `reflector`, `external-secrets` |
+| TLS and secrets | `cert-manager`, its `arvancloud` and `cdnir` DNS webhooks, `reflector`, `external-secrets` |
 | Metrics | `victoria-metrics-operator`, `prometheus-node-exporter`, `kube-state-metrics`, `kube-netcheck` |
 | Logging | `logging-operator`, `victoria-logs` |
 | Storage | `longhorn`, `juicefs-csi`, `csi-driver-nfs`, `local-path-provisioner` |
@@ -64,7 +64,7 @@ A cluster can combine several classes, so each workload gets the storage it need
 | `local-path` | No | No | Workloads that replicate their data, or can lose it |
 
 - JuiceFS checks usage every few seconds, so a volume written from several nodes can briefly exceed its quota.
-- JuiceFS keeps its metadata in a PostgreSQL cluster built as described under [PostgreSQL](#postgresql).
+- JuiceFS keeps its metadata in a PostgreSQL cluster built as described under [PostgreSQL](#postgresql). It also saves a copy to its bucket every hour, so losing the whole database loses up to an hour of changes. Above one million files it stops unless `backup-meta` is raised.
 - Data is replicated once, by the application or by Longhorn, never by both. The platform chart creates `longhorn-local` for the first case.
 - `vmstorage` can use `local-path` when `replicationFactor` is 2 or more, because VictoriaMetrics keeps the copies.
 - The tool makes `defaultStorageClass` the only default. k3s may restore its own default when it restarts, so the overview warns when a cluster has two.
@@ -90,7 +90,7 @@ One chart with the resources shared by the whole cluster:
 - `Logging`, `ClusterFlow` and `ClusterOutput`, sending to `victoria-logs` or another backend.
 - The `tenant-editor` and `tenant-deployer` ClusterRoles, a `tenant-low` PriorityClass and the admin-only `ci-identities` namespace.
 - An optional PostgreSQL cluster for JuiceFS metadata.
-- The optional domain ownership policy.
+- The optional domain ownership policy, and policies for tenant priority, annotations and `externalIPs`.
 
 Every persistent workload in this chart and the tenant chart has a `storageClassName` setting. Left empty, it uses the cluster default.
 
@@ -100,7 +100,7 @@ One chart, installed once per tenant, for one or more namespaces. Each service i
 
 | Service | Central | Dedicated |
 |---|---|---|
-| Certificates | Platform `ClusterIssuer` | `Issuer` in each tenant namespace |
+| Certificates | Platform `ClusterIssuer` | `Issuer` in a tenant namespace, with the tenant's own DNS API key |
 | Metrics | Platform `VMAgent` and `VMCluster` | Own `VMAgent` and `VMCluster` |
 | Grafana | Platform Grafana | Own Grafana |
 | Alerting | Platform `VMAlert` and `VMAlertmanager` | Own `VMAlert` and `VMAlertmanager` |
@@ -122,11 +122,21 @@ No backup is configured by default, because replication and backup are separate 
 - **Quotas:** by default 4 CPU and 8 GiB requested, 8 CPU and 16 GiB limits, 50 pods and 50 GiB of storage. `NodePort` and `LoadBalancer` Services are blocked.
 - **Storage quotas:** the total applies across all classes, and each class can have its own limit. `local-path` is set to 0 until a tenant is allowed to use it. Monitoring in `<tenant>-ops` isn't affected.
 - **Domains:** tenants may use only their own domains in `Ingress` and `Certificate` resources.
+- **Priority:** tenant pods can't use a priority above 0, so they never evict platform services.
+- **Annotations:** tenants can't make ExternalDNS create other records or Reflector copy objects into other namespaces.
 - **Deletion:** namespaces survive `helm uninstall`, so a mistake can't delete a tenant's workloads.
+
+### Known limits
+
+Tenants are expected to be teams you know, not hostile strangers:
+
+- A tenant's scrape config can point the shared `VMAgent` at other addresses or report false metrics. Set `tenancy.scrapeConfigs: false` to prevent this.
+- Traefik keeps all certificates in one store, so a tenant can break HTTPS for another tenant's domain by uploading a certificate for it. Traffic still reaches the right tenant.
+- Central logs share one buffer. During a long outage of the log storage, a very noisy tenant can push out the logs of others.
 
 ### Access
 
-- `tenant-editor` manages workloads, Services, Ingresses, Secrets, ServiceAccounts, disruption budgets and autoscalers. Scrape configs and `Certificate` resources can be switched on.
+- `tenant-editor` manages workloads, Services, Ingresses, Secrets, ServiceAccounts, disruption budgets and autoscalers. Scrape configs, and `Certificate` and `Issuer` resources, can be switched on.
 - It can't manage DaemonSets, roles, bindings, quotas, limit ranges, network policies, alert rules, `Flow` or `Output`.
 - `tenant-deployer` is for pipelines and has no `exec` or `port-forward`.
 

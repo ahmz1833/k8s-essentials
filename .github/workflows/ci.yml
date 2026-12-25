@@ -40,6 +40,17 @@ jobs:
           go-version-file: go.mod
       - run: make validate
 
+  charts:
+    name: Charts
+    runs-on: ubuntu-latest
+    env:
+      HELM_UNITTEST_VERSION: v1.3.0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+      - run: helm plugin install https://github.com/helm-unittest/helm-unittest --version "$HELM_UNITTEST_VERSION" --verify=false
+      - run: make charts
+
   e2e:
     name: End to end
     runs-on: ubuntu-latest
