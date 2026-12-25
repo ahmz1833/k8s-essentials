@@ -9,6 +9,13 @@ chart:
   version: 0.13.15
 namespace: victoria-logs
 values:
+  # VictoriaLogs has no login, so only the platform's log shipper and Grafana may connect.
+  networkPolicy:
+    enabled: true
+    ingress:
+      - from:
+          - namespaceSelector:
+              matchLabels: {kubernetes.io/metadata.name: k8s-essentials}
   server:
     fullnameOverride: victoria-logs
     retentionPeriod: 14d

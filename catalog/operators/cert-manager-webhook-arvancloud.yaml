@@ -1,0 +1,26 @@
+name: cert-manager-webhook-arvancloud
+title: ArvanCloud DNS for cert-manager
+description: Proves domain ownership through ArvanCloud DNS, which wildcard certificates need.
+category: tls-secrets
+homepage: https://github.com/OpScaleHub/cert-manager-webhook-arvancloud
+requirements:
+  - An ArvanCloud API key, stored in a Secret next to each Issuer that uses it.
+chart:
+  repository: https://opscalehub.github.io/cert-manager-webhook-arvancloud
+  name: arvancloud-webhook
+  version: 1.0.2
+namespace: cert-manager
+after: [cert-manager]
+values:
+  fullnameOverride: cert-manager-webhook-arvancloud
+schema:
+  type: object
+  properties:
+    groupName:
+      type: string
+      title: API group
+      description: Issuers name this group in their webhook solver.
+    replicaCount:
+      type: integer
+      title: Replicas
+      minimum: 1

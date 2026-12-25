@@ -5,7 +5,7 @@ category: storage
 homepage: https://juicefs.com/docs/csi/introduction/
 requirements:
   - An S3-compatible bucket.
-  - A PostgreSQL database for metadata. Losing it makes the files in S3 unreadable, so back it up.
+  - A PostgreSQL database for metadata. Losing it makes the files in S3 unreadable. JuiceFS saves a copy to the bucket every hour, but stops above one million files unless you raise the backup-meta mount option.
 chart:
   repository: https://juicedata.github.io/charts/
   name: juicefs-csi-driver

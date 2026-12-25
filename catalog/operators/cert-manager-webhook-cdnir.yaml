@@ -1,0 +1,20 @@
+name: cert-manager-webhook-cdnir
+title: CDN.ir DNS for cert-manager
+description: Proves domain ownership through CDN.ir DNS, which wildcard certificates need.
+category: tls-secrets
+homepage: https://github.com/ahmz1833/cert-manager-webhook-cdnir
+requirements:
+  - A CDN.ir API token, stored in a Secret next to each Issuer that uses it.
+chart:
+  repository: oci://ghcr.io/ahmz1833/charts
+  name: cert-manager-webhook-cdnir
+  version: 1.1.0
+namespace: cert-manager
+after: [cert-manager]
+schema:
+  type: object
+  properties:
+    groupName:
+      type: string
+      title: API group
+      description: Issuers name this group in their webhook solver.
