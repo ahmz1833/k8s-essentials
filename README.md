@@ -202,6 +202,8 @@ kubectl delete cluster.postgresql.cnpg.io postgres -n alpha # deletes its data
     restore: {folder: alpha, time: "2026-01-31T12:00:00Z"} # without a time, restores everything
 ```
 
+A backup can be restored once the changes made during it are archived, up to 5 minutes after it finishes. Until then, a restore fails because a WAL file is missing.
+
 ### Distant copy
 
 A database can have one more copy, for example in another region. Commits never wait for it and it never takes over by itself:

@@ -11,7 +11,16 @@ trap 'kind delete cluster --name "$name"; rm -rf "$work"' EXIT
 
 kind create cluster --name "$name" --wait 60s
 kubectl config rename-context "kind-$name" k8s-essentials-e2e
+
+echo "Installing without logs and backups first, then adding them to the running platform"
+cp -r test/e2e/cluster "$work/first"
+sed -i '/^logging-operator:/,$d' "$work/first/operators.yaml"
+sed -i 's/^logging:/&\n  enabled: false/' "$work/first/platform.yaml"
+bin/k8s-essentials apply "$work/first" --yes
+password() { kubectl get secret -n k8s-essentials grafana-admin -o jsonpath='{.data.password}'; }
+before=$(password)
 bin/k8s-essentials --clusters test/e2e apply cluster --yes
+test "$(password)" = "$before"
 
 echo "Checking that a second diff finds nothing"
 bin/k8s-essentials diff test/e2e/cluster | tee "$work/diff"
