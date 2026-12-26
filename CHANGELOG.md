@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/ahmz1833/k8s-essentials/compare/v0.4.0...v0.4.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* preview a feature together with its new operator ([#10](https://github.com/ahmz1833/k8s-essentials/issues/10)) ([6515a0b](https://github.com/ahmz1833/k8s-essentials/commit/6515a0b21fa47f12707502ead1cc38b31ba7a3c0))
+
 ## [0.4.0](https://github.com/ahmz1833/k8s-essentials/compare/v0.3.0...v0.4.0) (2026-12-25)
 
 
