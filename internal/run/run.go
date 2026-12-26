@@ -49,9 +49,20 @@ func (s Shell) Read(ctx context.Context, command Command) ([]byte, error) {
 	process := prepare(ctx, command)
 	process.Stdout, process.Stderr = &out, &problems
 	if err := process.Run(); err != nil {
-		return nil, fmt.Errorf("%s: %w: %s", command, err, strings.TrimSpace(problems.String()))
+		return nil, fmt.Errorf("%s: %w: %s%s", command, err, strings.TrimSpace(problems.String()), hint(problems.String()))
 	}
 	return out.Bytes(), nil
+}
+
+func hint(problems string) string {
+	if !strings.Contains(problems, `context "`) || !strings.Contains(problems, "does not exist") {
+		return ""
+	}
+	used := os.Getenv("KUBECONFIG")
+	if used == "" {
+		used = "~/.kube/config"
+	}
+	return fmt.Sprintf("\nThe kubeconfig in use is %s. If the context is in another file, set KUBECONFIG to it and start again.", used)
 }
 
 func (s Shell) Stream(ctx context.Context, command Command) error {

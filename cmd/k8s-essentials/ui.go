@@ -26,6 +26,9 @@ func uiCommand(place *place) *cobra.Command {
 		Short: "Manage your clusters in the browser",
 		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
+			if err := place.checkFolder(); err != nil {
+				return err
+			}
 			pages, err := web.Files()
 			if err != nil {
 				return err

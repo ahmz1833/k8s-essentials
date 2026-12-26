@@ -7,6 +7,7 @@ import (
 	"io"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ahmz1833/k8s-essentials/internal/cluster"
@@ -210,12 +211,20 @@ func BuildKubeconfig(ctx context.Context, deployer deploy.Deployer, tenant clust
 }
 
 func FindTenant(target *cluster.Cluster, name string) (cluster.Release, error) {
+	var tenants []string
 	for _, release := range target.Releases {
-		if release.Access != nil && release.Tenant == name {
+		if release.Access == nil {
+			continue
+		}
+		if release.Tenant == name {
 			return release, nil
 		}
+		tenants = append(tenants, release.Tenant)
 	}
-	return cluster.Release{}, fmt.Errorf("the cluster has no tenant %s", name)
+	if len(tenants) == 0 {
+		return cluster.Release{}, fmt.Errorf("the cluster has no tenant %s: create tenants/%s.yaml first", name, name)
+	}
+	return cluster.Release{}, fmt.Errorf("the cluster has no tenant %s, only %s", name, strings.Join(tenants, ", "))
 }
 
 func IssuerFor(deployer deploy.Deployer) Issuer {

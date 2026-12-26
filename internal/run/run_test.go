@@ -33,3 +33,11 @@ func TestCancelLetsTheCommandCleanUp(t *testing.T) {
 		t.Fatalf("got %q", out)
 	}
 }
+
+func TestAMissingContextSaysWhichKubeconfigIsUsed(t *testing.T) {
+	t.Setenv("KUBECONFIG", "/my/config")
+	_, err := Shell{}.Read(t.Context(), Command{Name: "sh", Args: []string{"-c", `echo 'error: context "a" does not exist' >&2; exit 1`}})
+	if err == nil || !strings.Contains(err.Error(), "in use is /my/config") {
+		t.Fatalf("got error %v", err)
+	}
+}

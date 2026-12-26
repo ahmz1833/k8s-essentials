@@ -227,6 +227,13 @@ func (d Deployer) Preview(ctx context.Context, only []string) (*Plan, error) {
 	return changed, err
 }
 
+// waitsForOperator reports whether the plan still has to install an operator that the release needs.
+func waitsForOperator(release cluster.Release, planned []cluster.Release) bool {
+	return slices.ContainsFunc(planned, func(r cluster.Release) bool {
+		return r.Status == "" && slices.Contains(release.Requires, r.Name)
+	})
+}
+
 // Diff shows what would change and returns a plan of only the releases that need it.
 func (d Deployer) Diff(ctx context.Context, plan *Plan) (*Plan, error) {
 	commands := make([]run.Command, len(plan.Releases))
@@ -235,7 +242,11 @@ func (d Deployer) Diff(ctx context.Context, plan *Plan) (*Plan, error) {
 	group.SetLimit(parallelDiffs)
 	for i, release := range plan.Releases {
 		verb := []string{"diff", "upgrade", "--install", "--context", "3", "--normalize-manifests"}
-		if release.Status != "" {
+		waiting := waitsForOperator(release, plan.Releases)
+		if release.Status != "" && waiting {
+			d.note("%s uses an operator that is not installed yet, so its preview can show a generated password as changed. Applying keeps the password.", release.Name)
+		}
+		if release.Status != "" && !waiting {
 			// Charts read back the certificates they generated, or every diff would show new ones.
 			verb = append(verb, "--dry-run=server")
 		} else {

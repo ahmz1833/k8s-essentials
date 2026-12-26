@@ -160,6 +160,24 @@ func TestDiffShowsOnlyChangedReleasesInOrder(t *testing.T) {
 	}
 }
 
+func TestDiffAsksTheServerOnlyWhenItKnowsEveryResource(t *testing.T) {
+	platform := release("platform")
+	platform.Status, platform.Requires = "deployed", []string{"operator"}
+	for status, fromServer := range map[string]bool{"": false, "deployed": true} {
+		deployer, runner := newDeployer(t)
+		operator := release("operator")
+		operator.Status = status
+		runner.answers["--dry-run=server --reset-values platform"] = "+ from the server"
+		changed, err := deployer.Diff(t.Context(), planOf(operator, platform))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.Contains(names(changed), "platform"); got != fromServer {
+			t.Errorf("operator status %q: asked the server: %v", status, got)
+		}
+	}
+}
+
 func TestDiffRetriesFailedReleases(t *testing.T) {
 	deployer, _ := newDeployer(t)
 	failed := release("app")

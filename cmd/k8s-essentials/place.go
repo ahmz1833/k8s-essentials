@@ -71,6 +71,9 @@ func (p *place) catalog(clusterDir string) ([]catalog.Operator, error) {
 
 func (p *place) load(name string) (*cluster.Cluster, error) {
 	dir := p.dir(name)
+	if err := p.checkExists(dir); err != nil {
+		return nil, err
+	}
 	operators, err := p.catalog(dir)
 	if err != nil {
 		return nil, err
@@ -80,6 +83,44 @@ func (p *place) load(name string) (*cluster.Cluster, error) {
 		return nil, err
 	}
 	return target, checkPin(target.Settings.Version, version())
+}
+
+func (p *place) checkExists(dir string) error {
+	if isCluster(dir) {
+		return nil
+	}
+	if err := p.checkFolder(); err != nil {
+		return err
+	}
+	files, err := filepath.Glob(filepath.Join(p.clusters, "*", "cluster.yaml"))
+	if err != nil {
+		return err
+	}
+	if len(files) == 0 {
+		return fmt.Errorf("no cluster in %s, and none in the folder %s: set --clusters to the folder that holds one folder per cluster", dir, p.clusters)
+	}
+	var names []string
+	for _, file := range files {
+		names = append(names, filepath.Base(filepath.Dir(file)))
+	}
+	return fmt.Errorf("no cluster in %s. The folder %s has: %s", dir, p.clusters, strings.Join(names, ", "))
+}
+
+// checkFolder catches a cluster given as the folder of clusters.
+func (p *place) checkFolder() error {
+	if !isCluster(p.clusters) {
+		return nil
+	}
+	path, err := filepath.Abs(p.clusters)
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("%s is a cluster, not the folder that holds clusters: use --clusters %s, and %s as the cluster's name", p.clusters, run.Quote(filepath.Dir(path)), filepath.Base(path))
+}
+
+func isCluster(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, "cluster.yaml"))
+	return err == nil
 }
 
 // checkPin stops a team member with another version from changing what everyone else sees.
