@@ -148,7 +148,9 @@ A distant copy is optional, for example in another region. It is a separate clus
 
 With `network.defaultDeny: true`, the retained `tenant` policy selects all pods for both directions and grants no traffic. The chart skips its usual network rules and the unrestricted egress policy for dedicated monitoring's `VMAgent`. The other network settings have no effect in this mode.
 
-Use a network plugin that enforces NetworkPolicy. Each additional policy can grant traffic, so review existing policies before switching modes. When both endpoints are isolated, allow egress at the source and ingress at the destination. Use namespace and pod selectors together and limit ports. Include DNS, ingress, metrics collection, operator access, database replication and backups as needed. On a new tenant, create namespaces first, install the admin policies, then enable services that depend on them. The tenant roles cannot manage these policies.
+Use a network plugin that enforces NetworkPolicy. Each additional policy can grant traffic, so review existing policies before switching modes. When both endpoints are isolated, allow egress at the source and ingress at the destination. Use namespace and pod selectors together and limit ports. Include DNS, ingress, metrics collection, operator access, database replication and backups as needed. The tenant roles cannot manage these policies.
+
+For a new tenant, first apply the tenant with `network.defaultDeny: true` and dependent services disabled. Let the tool create the namespaces. It rejects existing namespaces that the tenant release doesn't own. Install the allow policies as an admin, then enable the services and apply again. Dedicated monitoring creates `<tenant>-ops` when you enable it, so apply its policies as soon as that namespace exists.
 
 ### Known limits
 
