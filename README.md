@@ -157,6 +157,15 @@ podCIDRs: [10.42.0.0/16] # k3s default
 
 Settings for every tenant go in `tenant-defaults.yaml`. See the [defaults](charts/tenant/values.yaml) and the [multi-tenant example](examples/multitenant-paas).
 
+By default, pods can reach other namespaces of the same tenant and the internet. To manage all allowed traffic separately, put this in the tenant file.
+
+```yaml
+network:
+  defaultDeny: true
+```
+
+This isolates every pod for ingress and egress, even within a namespace and in dedicated monitoring. An admin must supply separate NetworkPolicies for the required flows, including DNS. For an existing tenant, apply those policies first to avoid interrupting traffic. Check the [isolation guide](docs/DESIGN.md#isolation) before enabling this setting.
+
 ### Database backups
 
 Enable `plugin-barman-cloud`, which needs cert-manager, and say where the backups go. This works for every S3-compatible store:

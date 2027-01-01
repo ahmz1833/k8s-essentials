@@ -23,6 +23,8 @@ containerDefaults:
   limits: {cpu: 500m, memory: 512Mi}
 
 network:
+  # With defaultDeny, the admin supplies all allowed traffic in separate policies, including DNS.
+  defaultDeny: false
   podCIDRs: []
   blockedCIDRs: []
   ingressController:

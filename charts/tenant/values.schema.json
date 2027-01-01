@@ -303,6 +303,11 @@
       "title": "Network",
       "additionalProperties": false,
       "properties": {
+        "defaultDeny": {
+          "type": "boolean",
+          "title": "Deny ingress and egress by default",
+          "description": "An admin must allow each connection in separate network policies, including DNS, monitoring and database replication. This replaces all other network settings."
+        },
         "podCIDRs": {
           "type": "array",
           "description": "Kept out of internet access. The tool fills them in from cluster.yaml.",

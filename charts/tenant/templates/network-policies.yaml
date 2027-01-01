@@ -27,6 +27,7 @@ metadata:
 spec:
   podSelector: {}
   policyTypes: [Ingress, Egress]
+  {{- if not $.Values.network.defaultDeny }}
   ingress:
     - from:
         - namespaceSelector:
@@ -60,4 +61,5 @@ spec:
         - ipBlock:
             cidr: ::/0
             except: {{ toJson $blockedIPv6 }}
+  {{- end }}
 {{- end }}

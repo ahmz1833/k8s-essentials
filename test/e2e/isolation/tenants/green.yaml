@@ -1,0 +1,2 @@
+namespaces: [{name: green-one}, {name: green-two}]
+network: {defaultDeny: true}
