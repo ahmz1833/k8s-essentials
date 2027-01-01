@@ -59,7 +59,7 @@ fi
 echo "etcd-defrag: {enabled: true, values: {defragRule: dbSize > 0$certificates}}" >>"$work/config/operators.yaml"
 bin/k8s-essentials apply "$work/config" --yes
 kubectl apply -f test/e2e/isolation/pods.yaml
-for namespace in red-one red-two blue default; do kubectl wait -n "$namespace" --for=condition=Ready pod/web --timeout=180s; done
+for namespace in red-one red-two blue green-one green-two default; do kubectl wait -n "$namespace" --for=condition=Ready pod/web --timeout=180s; done
 retry kubectl wait -A --for=condition=Ready pod -l app.kubernetes.io/name=traefik --timeout=120s
 
 echo "== Etcd"
@@ -84,6 +84,12 @@ denied default "$(address red-one):8080" "a tenant"
 denied red-one "$(address default):8080" "an unprotected pod"
 through_ingress() { kubectl exec -n "$1" web -- wget -qO- -T 3 --header "Host: app.red.example.com" "http://$traefik:8000/hostname" 2>/dev/null | grep -qx web; }
 for client in default blue red-one; do echo "allowed: $client -> red-one through its Ingress"; retry through_ingress "$client"; done
+
+echo "== Default deny"
+denied green-one "$(address green-two):8080" "its other namespace"
+denied green-one 1.1.1.1:443 "the internet"
+denied green-one "$traefik:8000" "the ingress controller"
+denied default "$(address green-one):8080" "an isolated tenant"
 
 echo "== Limits"
 ingress() { kubectl create ingress test -n red-one --rule="$1/*=web:80" --dry-run=server; }

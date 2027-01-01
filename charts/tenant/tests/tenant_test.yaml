@@ -36,6 +36,28 @@ tests:
       - equal: {path: "spec.egress[0].to[3].ipBlock", value: {cidr: 0.0.0.0/0, except: [10.42.0.0/16]}}
       - equal: {path: "spec.egress[0].to[4].ipBlock", value: {cidr: "::/0", except: ["fd42::/56"]}}
 
+  - it: grants no traffic in any namespace when the admin supplies the allow rules
+    templates: [templates/network-policies.yaml, templates/monitoring.yaml]
+    set: {network.defaultDeny: true, monitoring.dedicated: true}
+    asserts:
+      - hasDocuments: {count: 3}
+        template: templates/network-policies.yaml
+      - equal: {path: spec, value: {podSelector: {}, policyTypes: [Ingress, Egress]}}
+        template: templates/network-policies.yaml
+      - equal: {path: metadata.namespace, value: red-ops}
+        template: templates/network-policies.yaml
+        documentIndex: 2
+      - notEqual: {path: kind, value: NetworkPolicy}
+        template: templates/monitoring.yaml
+
+  - it: keeps the dedicated agent's egress permission by default
+    template: templates/monitoring.yaml
+    set: {monitoring.dedicated: true}
+    documentSelector: {path: kind, value: NetworkPolicy}
+    asserts:
+      - equal: {path: metadata.name, value: vmagent}
+      - equal: {path: spec.egress, value: [{}]}
+
   - it: binds each identity to its own role
     template: templates/access.yaml
     asserts:

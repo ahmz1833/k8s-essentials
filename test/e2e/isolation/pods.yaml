@@ -14,6 +14,8 @@ items:
           readinessProbe: {httpGet: {path: /healthz, port: 8080}}
   - {<<: *pod, metadata: {<<: *web, namespace: red-two}}
   - {<<: *pod, metadata: {<<: *web, namespace: blue}}
+  - {<<: *pod, metadata: {<<: *web, namespace: green-one}}
+  - {<<: *pod, metadata: {<<: *web, namespace: green-two}}
   - {<<: *pod, metadata: {<<: *web, namespace: default}}
   - apiVersion: v1
     kind: Service

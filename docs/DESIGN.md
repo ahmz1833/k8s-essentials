@@ -136,8 +136,8 @@ A distant copy is optional, for example in another region. It is a separate clus
 
 ### Isolation
 
-- **Network:** namespaces of one tenant share the `k8s-essentials.io/tenant` label and can reach each other. Traffic from other namespaces is denied, apart from the ingress controller, monitoring and operators.
-- **Egress:** any address outside the cluster is allowed. A `NetworkPolicy` can't tell the internet from other namespaces, so the cluster's pod CIDRs are excluded. More ranges, such as cloud metadata, can be blocked.
+- **Default network:** namespaces of one tenant share the `k8s-essentials.io/tenant` label and can reach each other. Traffic from other namespaces is denied, apart from the ingress controller, monitoring and operators.
+- **Default egress:** any address outside the cluster is allowed. A `NetworkPolicy` can't tell the internet from other namespaces, so the cluster's pod CIDRs are excluded. More ranges, such as cloud metadata, can be blocked.
 - **Pods:** namespaces enforce the `baseline` Pod Security level and warn on `restricted`, so common charts still run.
 - **Quotas:** for each namespace, by default 4 CPU and 8 GiB requested, 8 CPU and 16 GiB limits, 50 pods and 50 GiB of storage. `NodePort` and `LoadBalancer` Services are blocked.
 - **Storage quotas:** the total applies across all classes, and each class can have its own limit. `local-path` is set to 0 until a tenant is allowed to use it. Monitoring in `<tenant>-ops` isn't affected.
@@ -145,6 +145,10 @@ A distant copy is optional, for example in another region. It is a separate clus
 - **Priority:** tenant pods can't use a priority above 0, so they never evict platform services.
 - **Annotations:** tenants can't make ExternalDNS create other records or Reflector copy objects into other namespaces.
 - **Deletion:** namespaces, their network policy and the database survive `helm uninstall`, so a mistake can't delete a tenant's workloads.
+
+With `network.defaultDeny: true`, the retained `tenant` policy selects all pods for both directions and grants no traffic. The chart skips its usual network rules and the unrestricted egress policy for dedicated monitoring's `VMAgent`. The other network settings have no effect in this mode.
+
+Use a network plugin that enforces NetworkPolicy. Each additional policy can grant traffic, so review existing policies before switching modes. When both endpoints are isolated, allow egress at the source and ingress at the destination. Use namespace and pod selectors together and limit ports. Include DNS, ingress, metrics collection, operator access, database replication and backups as needed. On a new tenant, create namespaces first, install the admin policies, then enable services that depend on them. The tenant roles cannot manage these policies.
 
 ### Known limits
 
