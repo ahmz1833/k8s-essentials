@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0](https://github.com/ahmz1833/k8s-essentials/compare/v0.4.1...v0.5.0) (2027-01-01)
+
+
+### Features
+
+* **tenant:** Set `network.defaultDeny: true` to deny ingress and egress by default across all tenant namespaces, including dedicated monitoring. For existing tenants, install the required allow policies first, including DNS. Defaults are unchanged. ([#12](https://github.com/ahmz1833/k8s-essentials/pull/12))
+
+
+### Bug Fixes
+
+* **web:** update minimatch to clear the audit check ([98aa0f7](https://github.com/ahmz1833/k8s-essentials/commit/98aa0f79481b88922f3c26b1e52f512a1107899f))
+
 ## [0.4.1](https://github.com/ahmz1833/k8s-essentials/compare/v0.4.0...v0.4.1) (2026-12-26)
 
 
