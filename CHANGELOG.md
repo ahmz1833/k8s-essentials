@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.0](https://github.com/ahmz1833/k8s-essentials/compare/v0.4.1...v0.5.0) (2027-01-01)
+
+
+### Features
+
+* **tenant:** opt into default deny for all tenant traffic ([3aa4c69](https://github.com/ahmz1833/k8s-essentials/commit/3aa4c6995f99877802711383e674cc47a07360de))
+* **tenant:** opt into default deny for all tenant traffic ([e14441e](https://github.com/ahmz1833/k8s-essentials/commit/e14441e54e08e0f06b867579bf3ccbc2238c74cd))
+
+
+### Bug Fixes
+
+* **web:** update minimatch to clear the audit check ([98aa0f7](https://github.com/ahmz1833/k8s-essentials/commit/98aa0f79481b88922f3c26b1e52f512a1107899f))
+
 ## [0.4.1](https://github.com/ahmz1833/k8s-essentials/compare/v0.4.0...v0.4.1) (2026-12-26)
 
 
